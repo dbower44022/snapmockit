@@ -23,6 +23,16 @@ from snapmock.config.packaging import APPIMAGE_VARIABLE
 MIME_TYPE = "application/x-snapmockit-project"
 
 
+@pytest.fixture(autouse=True)
+def _no_system_flatpak(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point the system Flatpak export directory at an empty folder of this test's own.
+
+    A machine with Snapmockit's Flatpak installed system-wide has a real entry there,
+    which every test here would otherwise count as another form's entry.
+    """
+    monkeypatch.setattr(desktop_entry, "SYSTEM_FLATPAK_EXPORTS", tmp_path / "system-flatpak")
+
+
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
     """A home of this test's own, with ``XDG_DATA_HOME`` inside it."""
