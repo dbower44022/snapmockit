@@ -9,6 +9,8 @@ from PyQt6.QtCore import QMimeData, QObject, QRectF, pyqtSignal
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QApplication
 
+from snapmock.core.render_engine import render_annotations
+
 if TYPE_CHECKING:
     from snapmock.core.scene import SnapScene
     from snapmock.items.base_item import SnapGraphicsItem
@@ -77,11 +79,7 @@ class ClipboardManager(QObject):
 
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self._scene.render(
-            painter,
-            target=QRectF(0, 0, w, h),
-            source=rect,
-        )
+        render_annotations(self._scene, painter, target=QRectF(0, 0, w, h), source=rect)
         painter.end()
         return image
 

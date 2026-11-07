@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QGraphicsItem
+from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene
 
 if TYPE_CHECKING:
     from snapmock.core.scene import SnapScene
@@ -106,6 +106,33 @@ def _paint_border_shadow(painter: QPainter, outer: QRectF, shadow: dict[str, Any
     painter.drawImage(local.translated(QPointF(offset_x, offset_y)), blurred)
 
 
+def render_annotations(
+    scene: SnapScene | QGraphicsScene, painter: QPainter, *, target: QRectF, source: QRectF
+) -> None:
+    """Render *scene*'s annotation items alone, as QGraphicsScene.render would.
+
+    The selection's transform handles, the point-editing handles, the canvas handles, and
+    the rubber band are scene items too; they are hidden for the render so that a merge, a
+    flatten, a copy, an export, or a thumbnail never takes them into its pixels.
+    """
+    from snapmock.items.base_item import SnapGraphicsItem
+
+    overlays = [
+        gitem
+        for gitem in scene.items()
+        if gitem.parentItem() is None
+        and not isinstance(gitem, SnapGraphicsItem)
+        and gitem.isVisible()
+    ]
+    for gitem in overlays:
+        gitem.setVisible(False)
+    try:
+        scene.render(painter, target=target, source=source)
+    finally:
+        for gitem in overlays:
+            gitem.setVisible(True)
+
+
 class RenderEngine:
     """Composites visible layers into a final QImage for export.
 
@@ -115,6 +142,9 @@ class RenderEngine:
 
     def __init__(self, scene: SnapScene) -> None:
         self._scene = scene
+
+    def _render_scene(self, painter: QPainter, *, target: QRectF, source: QRectF) -> None:
+        render_annotations(self._scene, painter, target=target, source=source)
 
     def render_to_image(
         self,
@@ -141,7 +171,7 @@ class RenderEngine:
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._paint_border(painter, QRectF(0, 0, w, h), source)
-        self._scene.render(painter, target=QRectF(0, 0, w, h), source=source)
+        self._render_scene(painter, target=QRectF(0, 0, w, h), source=source)
         painter.end()
         return image
 
@@ -184,7 +214,7 @@ class RenderEngine:
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._paint_border(painter, QRectF(0, 0, w, h), rect)
-        self._scene.render(
+        self._render_scene(
             painter,
             target=QRectF(0, 0, w, h),
             source=rect,
@@ -232,7 +262,7 @@ class RenderEngine:
 
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self._scene.render(
+        self._render_scene(
             painter,
             target=QRectF(0, 0, w, h),
             source=QRectF(0, 0, canvas.width(), canvas.height()),
@@ -407,7 +437,7 @@ class RenderEngine:
 
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self._scene.render(
+        self._render_scene(
             painter,
             target=QRectF(0, 0, w, h),
             source=rect,

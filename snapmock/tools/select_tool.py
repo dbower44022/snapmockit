@@ -1378,7 +1378,7 @@ class SelectTool(BaseTool):
                     item.restore_shape_state(shape)
                     item.setPos(orig_pos)
                     commands.append(ResizeShapeCommand(item, orig_pos, new_pos, shape, new_shape))
-            elif orig is not None:
+            elif orig is not None and not self._turned(orig_xform, new_xform):
                 # Determine mode: if transform changed → scale mode, else reflow
                 scale_mode = new_xform != orig_xform
                 sub: list[Any] = []
@@ -1417,6 +1417,19 @@ class SelectTool(BaseTool):
         self._shape_originals = {}
         self._update_handles()
         return True
+
+    def _turned(self, orig_xform: QTransform, new_xform: QTransform) -> bool:
+        """True when a handle drag rotated or skewed its items rather than resizing them.
+
+        A rotated or skewed text item or callout keeps its new transform as it is; read as
+        a resize, the rotation's matrix gave a font size near zero and the text vanished.
+        """
+        if self._handle_pos == HandlePosition.ROTATE:
+            return True
+        return (
+            abs(new_xform.m12() - orig_xform.m12()) > 1e-9
+            or abs(new_xform.m21() - orig_xform.m21()) > 1e-9
+        )
 
     def _commit_text_reflow(
         self,

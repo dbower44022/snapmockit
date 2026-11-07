@@ -19,7 +19,7 @@ from PyQt6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSize, QSizeF
 from PyQt6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPaintDevice, QPainter
 
 from snapmock.config.constants import APP_NAME
-from snapmock.core.render_engine import RenderEngine, paint_canvas_border
+from snapmock.core.render_engine import RenderEngine, paint_canvas_border, render_annotations
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -301,7 +301,7 @@ def _write_svg(scene: SnapScene, settings: ExportSettings, region: QRectF, targe
         target = QRectF(0, 0, region.width(), region.height())
         _paint_canvas_colour(painter, scene, target, region)
         _paint_border(painter, scene, target, region)
-        scene.render(painter, target=target, source=region)
+        render_annotations(scene, painter, target=target, source=region)
         painter.end()
     finally:
         for item in hidden:
@@ -340,7 +340,7 @@ def _write_pdf(scene: SnapScene, settings: ExportSettings, region: QRectF, path:
     target = fit_to_page(QSizeF(region.width(), region.height()), page)
     _paint_canvas_colour(painter, scene, target, region)
     _paint_border(painter, scene, target, region)
-    scene.render(painter, target=target, source=region)
+    render_annotations(scene, painter, target=target, source=region)
     painter.end()
 
 

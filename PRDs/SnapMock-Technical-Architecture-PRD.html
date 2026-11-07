@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.78</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.79</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.78</dd>
-    <dt>Last Updated</dt>    <dd>11-06-26 00:01</dd>
+    <dt>Document version</dt><dd>1.79</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 00:27</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.79</td>
+        <td class="nowrap">11-07-26 00:27</td>
+        <td>Doug Bower</td>
+        <td>Two fixes, no rule changed (display findings of 11-06-26). <strong>3.4.2</strong>: a rotation or a skew of a text item or callout is committed as a transform; it had been read as a Shift-resize, which turned the rotation's matrix into a font size near 1 and left the text invisible. <strong>3.7.3, 3.9</strong>: every render of the scene (merge, Flatten All, copy, the SVG and PDF exports, the layer thumbnails) goes through <code>render_engine.render_annotations</code>, which hides the scene items that are not annotations (the transform handles, the point and canvas handles, the rubber band) for the render; Flatten All with a rectangle selected had merged its handles into the image. No new module.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.78</td>
         <td class="nowrap">11-06-26 00:01</td>
@@ -672,6 +679,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">11-07-26 00:27</td>
+        <td>3.4.2, 3.7.3, 3.9</td>
+        <td>Fixed</td>
+        <td><strong>Fixed</strong> (Two fixes, no rule changed (display findings of 11-06-26). <strong>3.4.2</strong>: a rotation or a skew of a text item or callout is committed as a transform; it had been read as a Shift-resize, which turned the rotation's matrix into a font size near 1 and left the text invisible. <strong>3.7.3, 3.9</strong>: every render of the scene (merge, Flatten All, copy, the SVG and PDF exports, the layer thumbnails) goes through <code>render_engine.render_annotations</code>, which hides the scene items that are not annotations (the transform handles, the point and canvas handles, the rubber band) for the render; Flatten All with a rectangle selected had merged its handles into the image. No new module.)</td>
+      </tr>
       <tr>
         <td class="nowrap">11-06-26 00:01</td>
         <td>3.4.2, 3.1.4</td>
