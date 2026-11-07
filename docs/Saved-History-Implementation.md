@@ -1,0 +1,72 @@
+# Saved History — Implementation Notes
+
+Last Updated: 11-07-26 14:40 · Revision 1.0
+
+Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
+
+## 1. Phase status
+
+A stop is a point where work pauses for Doug's go-ahead.
+
+| Step | Scope | Status | Commits |
+|---|---|---|---|
+| 1 | These notes; the starting state verified | Done — **stop** | this commit |
+| 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Not started | |
+| 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Not started | |
+| 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Not started — **stop** | |
+| 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Not started — **stop**, display check | |
+| 6 | The history panel and selective undo | Not started — **stop**, display check | |
+| 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
+| 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
+| 9 | Performance benchmarks for every limit of PRD Section 8 | Not started | |
+| 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82 if needed, these notes complete, the display checklist runbook | Not started — **stop** | |
+
+## 2. Starting state
+
+Verified on 11-07-26 at commit 76c05f0, which is 2920b45 plus the PRDs (77bb743) and kickoff prompt revision 1.1. The working tree was clean.
+
+- **No code records history.** No `snapmock/history/` package exists. `CommandStack` (`snapmock/core/command_stack.py`) holds at most `UNDO_LIMIT` commands (200, `snapmock/config/constants.py:63`), in memory only. Preferences > Performance sets it between 10 and 1000 under the label "Undo history limit:" (`snapmock/ui/preferences_dialog.py:529`, setting `performance/undoLimit`).
+- **The two PRDs are committed** in 77bb743.
+- **The line numbers the kickoff gives hold**: `update_library_metadata` at 204 and `load_project` at 304 of `snapmock/io/project_serializer.py`; `_open_project` 2157, `_file_save` 2195, `_file_save_as` 2206, `_save_copy_to` 2229, `_save_to` 2241, `_merge` 3525, `_layer_flatten` 3575 and `_autosave` 4498 of `snapmock/main_window.py`. `LIBRARY_WRITE_BACK_DELAY_MS` is 300.
+- **`update_library_metadata` recompresses every entry** it copies (`ZIP_DEFLATED` for the whole destination), as the PRD's Section 3.6 says.
+- **Nothing resolves an application data folder** for Snapmockit today. `tests/conftest.py` has no fixture for one. Kickoff revision 1.1 places both in `history/store.py` and a new `tests/conftest.py` fixture.
+- **The suite**: 1990 passed, 0 failed, 14 skipped, 2 deselected (the two environmental tests), in 7 minutes 33 seconds. Ruff and mypy strict: both clean (mypy: 174 source files).
+- **Machine**: Python 3.12.3, SQLite 3.45.1, PyQt6 6.10.2 on Qt 6.10.0, Snapmockit 1.7.0.
+
+## 3. Decisions
+
+### 3.1 The kickoff's six silences
+
+Each is decided as the kickoff prompt states it. Each becomes a change log row in Saved History PRD 1.1 at close-out.
+
+| Silence | Decision |
+|---|---|
+| Commands that change the whole document | Rotate Canvas, Flip Canvas, Resize Image, Flatten All and the other whole-document commands declare every object they change. Step 9 measures the recorded size, which tiles keep small because unchanged tiles are shared. |
+| The in-memory limit and the saved history | When the in-memory stack drops its oldest command, its change record stays. Undo past the in-memory commands switches to change records with no visible seam. |
+| A document opened from an image or a `.snagx` file | It records a base change at open. Its history reaches a file only when the document is saved as `.smk`. |
+| Undo This Change on a change a later selective undo already undid | Refused, with the General UI PRD 1.3 message. |
+| A working copy whose document file is renamed or moved while open | The working copy follows `Document.file_path`, which the library already updates. |
+| A `.smk` file that is read-only, or a full disk | The save fails as it does today. The working copy keeps the changes, so crash recovery still offers them. |
+
+### 3.2 Corrections to the kickoff and the PRD, found in the reading
+
+- **Five command classes live outside `snapmock/commands/`.** The PRD and the kickoff count 47, all under `snapmock/commands/`; that count is right for that folder. Outside it:
+  - `_AddItemOnNewLayerCommand` in `snapmock/io/importer.py` changes the document (a new layer and an image on it). It gets `touched_objects()` and joins the undeclared-change test, making 48 document command classes.
+  - `RenameLibraryFileCommand`, `DeleteLibraryFileCommand`, `MoveLibraryFileCommand` and `CreateFolderCommand` in `snapmock/library/commands.py` run on the library's own `CommandStack`, which no document owns. They change files, not a document, so they record nothing. `touched_objects()` therefore has a default of "nothing touched" on `BaseCommand` rather than being abstract, and the undeclared-change test enumerates the 48 document command classes.
+
+  No decision is needed: the PRD's rule is "every command declares what it touches", and both outcomes follow from it. A change log row records the count.
+- **`RemoveLayerCommand` alone leaves the layer's items in the scene.** `LayerManager.remove_layer` removes only the layer. In the app this never happens: the main window's Delete Layer (`snapmock/main_window.py:3484`) pushes a `MacroCommand` that removes the items first. The only route that pushes `RemoveLayerCommand` alone is `LayerPanel._on_remove_layer` (`snapmock/ui/layer_panel.py:1049`), wired only by `_install_fallback_actions` for a panel with no main window (tests). The undeclared-change test therefore runs `RemoveLayerCommand` on an empty layer, as the app's macro leaves it, and declares only the layer.
+
+### 3.3 Findings recorded for the steps ahead
+
+- **A group's members are not objects of their own.** `GroupItem.serialize` carries its members, and `scene.annotation_items()` returns top-level items only. A command that changes a member inside a group declares the top-level group. The dependency rule then treats every change to any member as a change to the group.
+- **Selection and `scene.last_added_item` are not document state.** `GroupItemsCommand`, `UngroupItemsCommand` and `AddItemCommand` change them. The history neither records nor restores them.
+- **`ModifyPropertyCommand.merge_id` is shared by every item for a given property name.** `merge_with` then refuses a different item, so `push` falls through to a new command. The recorder hooks after the merge decision, so this needs no special case.
+- **`ResizeImageCommand` already serializes every top-level item before it runs.** Its own undo uses those snapshots.
+- **Blur masks use a `file:` reference in `items.json`** when too large to inline (`BlurItem.mask_side_file`). In an object state, the mask is a tile grid instead (PRD Section 3.5), so the side-file reference never appears in history.
+
+## Change Log
+
+| Rev | Date (MM-DD-YY HH:MM) | Author | Change |
+|---|---|---|---|
+| 1.0 | 11-07-26 14:40 | Claude (Claude Code) | First issue: the phase table, the starting state verified at 76c05f0, the six silences decided, two findings that correct the kickoff's reading, and five findings for the steps ahead. |
