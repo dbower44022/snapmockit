@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>General User Interface</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 2.71</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 2.72</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Main window · Menus · Toolbars · Canvas · Layer panel · Property panel · Status bar · Context menus · Dialogs · Shortcuts · Theming · Accessibility · First run</dd>
-    <dt>Document version</dt><dd>2.71</dd>
-    <dt>Last Updated</dt>    <dd>11-06-26 16:43</dd>
+    <dt>Document version</dt><dd>2.72</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 01:21</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>2.72</td>
+        <td class="nowrap">11-07-26 01:21</td>
+        <td>Doug Bower</td>
+        <td><strong>6.2</strong>: an image placed while the Background layer is active never lands on it (Doug's decision A of 11-07-26, over B, which would have marked only the capture as the canvas). A raster paste, a system-clipboard image, and File &gt; Import Image go on the lowest visible, unlocked layer above the Background, which becomes active; with none, a new layer &ldquo;Annotations&rdquo; is made directly above it, in the same undo step. Found on Doug's display: a marquee cut and pasted with the Background layer active landed on it and could not be moved, because 6.2 fixes every image on that layer. Built in <code>snapmock/io/importer.py</code> (<code>add_image_item</code>) and <code>snapmock/main_window.py</code> (<code>_paste_raster_image</code>); tests in <code>tests/test_paste_above_background.py</code>.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>2.71</td>
         <td class="nowrap">11-06-26 16:43</td>
@@ -654,6 +661,7 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr><td class="nowrap">11-07-26 01:21</td><td>6.2</td><td>Decision / Changed</td><td><strong>Decision</strong> (11-07-26, Doug's option A; the 2.72 revision row): pasted or imported pixels never land on the Background layer; with it active they go on the layer above, made if needed, which becomes active, so they can be moved.</td></tr>
       <tr><td class="nowrap">11-06-26 16:43</td><td>3.1</td><td>Verified</td><td><strong>Verified</strong> (11-04-26, Doug's display): Export Quick's pasted path, unquoted and containing spaces, is read by Claude Code as one path; the quoting fallback of the 10-30-26 row is not needed. Built in 3497eea; released in v1.6.0 on 11-05-26.</td></tr>
       <tr><td class="nowrap">11-05-26 12:13</td><td>3.8</td><td>Changed</td><td>Check for Updates inside a Flatpak: a newer release names <code>flatpak update</code> and the desktop's software updater, and the README's one-time command where neither finds it, in place of downloading the bundle (2.50). Follows Flatpak repository decision 5.</td></tr>
       <tr><td class="nowrap">10-30-26 01:46</td><td>3.1</td><td>Decision / Changed</td><td><strong>Decision</strong> (10-30-26, Doug's option B over A, path only, and C, a separate action): Export Quick (PNG) puts the image, the path as plain text, and a file reference on the clipboard in one entry. <strong>Changed</strong>: Export Quick no longer overwrites an existing file; the 09-08-26 decision's overwrite clause is superseded. Whether a pasted unquoted path containing spaces is read by Claude Code as one path is checked by hand after the build; if it is not, the plain-text path is quoted and this row is amended. <strong>Checked</strong> 11-04-26 (Doug): it is read as one path (a pasted Export Quick path, <code>…/Capture_2026-10-30_15-38-35 2026-10-30 15-40-12.png</code>, loaded in Claude Code); the path stays unquoted.</td></tr>
@@ -2503,6 +2511,11 @@ provide contrast against the canvas color.</p>
   canvas operations (Crop, Resize Canvas, Resize Image) still act on it. To reposition a
   capture, crop or resize the canvas, or duplicate the layer (the copy is an annotation
   layer, 3.4) and move the copy.</li>
+  <li>An image placed while the Background layer is active never lands on it, so it stays
+  movable: a raster paste, a system-clipboard image, and File &gt; Import Image go on the
+  lowest visible, unlocked layer above the Background, which becomes active, or, with none,
+  on a new layer &ldquo;Annotations&rdquo; made directly above it in the same undo step
+  (decision of 11-07-26).</li>
   <li>The canvas has its own eight resize handles, shown on its border by the Select tool
   while nothing is selected. Dragging a handle inward crops the canvas and cuts the image at
   the new edge; dragging it outward extends the canvas without scaling the image. Shift

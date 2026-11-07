@@ -3134,7 +3134,7 @@ class MainWindow(QMainWindow):
         """Paste a raster image with its top-left corner at *top_left*."""
         from PyQt6.QtGui import QImage, QPixmap
 
-        from snapmock.commands.add_item import AddItemCommand
+        from snapmock.io.importer import add_image_item
         from snapmock.items.raster_region_item import RasterRegionItem
 
         if not isinstance(image, QImage):
@@ -3142,9 +3142,8 @@ class MainWindow(QMainWindow):
         pixmap = QPixmap.fromImage(image)
         item = RasterRegionItem(pixmap=pixmap)
         item.setPos(top_left)
-        layer = self._scene.layer_manager.active_layer
-        if layer is not None:
-            self._scene.command_stack.push(AddItemCommand(self._scene, item, layer.layer_id))
+        # Never on the Background layer, where it would be fixed in place
+        if add_image_item(self._scene, item):
             # Switch to select tool and select the new item
             self._tool_manager.activate("select")
             self._selection_manager.select(item)
