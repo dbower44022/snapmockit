@@ -121,7 +121,7 @@ def layer_entry(layer: Layer) -> dict[str, Any]:
         "opacity": layer.opacity,
         "blend_mode": layer.blend_mode,
         "layer_type": layer.layer_type,
-        "item_ids": layer.item_ids,
+        "item_ids": list(layer.item_ids),
     }
 
 

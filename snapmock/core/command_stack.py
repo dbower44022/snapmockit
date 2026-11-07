@@ -81,6 +81,25 @@ class StackRecorder(Protocol):
 
     def after_redo(self, command: BaseCommand) -> None: ...
 
+    def can_undo_record(self) -> bool: ...
+
+    def can_redo_record(self) -> bool: ...
+
+    def undo_record_text(self) -> str: ...
+
+    def redo_record_text(self) -> str: ...
+
+    def undo_record(self) -> None: ...
+
+    def redo_record(self) -> None: ...
+
+    @property
+    def is_dirty(self) -> bool: ...
+
+    def mark_clean(self) -> None: ...
+
+    def ensure_loaded(self) -> None: ...
+
 
 class CommandStack(QObject):
     """Manages an ordered stack of :class:`BaseCommand` objects with undo/redo.
@@ -181,8 +200,21 @@ class CommandStack(QObject):
         self._emit_signals()
 
     def undo(self) -> None:
-        """Undo the most recent command, if any."""
+        """Undo the most recent command, if any.
+
+        Past the commands held in memory, undo continues through saved history's change
+        records (Saved History PRD 4.4). Crossing that seam clears the commands held in
+        memory: the restore puts new objects in the scene, which those commands no longer
+        hold, so undo and redo go on through the change records."""
+        if self._recorder is not None:
+            self._recorder.ensure_loaded()
         if not self.can_undo:
+            return
+        if self._index == 0:
+            if self._recorder is not None:
+                self._drop_all()
+                self._recorder.undo_record()
+                self._emit_signals()
             return
         self._index -= 1
         command = self._commands[self._index]
@@ -194,8 +226,16 @@ class CommandStack(QObject):
         self._emit_signals()
 
     def redo(self) -> None:
-        """Redo the next command, if any."""
+        """Redo the next command, if any; past them, the next change record."""
+        if self._recorder is not None:
+            self._recorder.ensure_loaded()
         if not self.can_redo:
+            return
+        if self._index >= len(self._commands):
+            if self._recorder is not None:
+                self._drop_all()
+                self._recorder.redo_record()
+                self._emit_signals()
             return
         command = self._commands[self._index]
         if self._recorder is not None:
@@ -217,38 +257,59 @@ class CommandStack(QObject):
     def mark_clean(self) -> None:
         """Mark the current position as the clean (saved) state."""
         self._clean_index = self._index
+        if self._recorder is not None:
+            self._recorder.mark_clean()
 
     # --- queries ---
 
     @property
     def can_undo(self) -> bool:
-        return self._index > 0
+        if self._index > 0:
+            return True
+        return self._recorder is not None and self._recorder.can_undo_record()
 
     @property
     def can_redo(self) -> bool:
-        return self._index < len(self._commands)
+        if self._index < len(self._commands):
+            return True
+        return self._recorder is not None and self._recorder.can_redo_record()
 
     @property
     def is_dirty(self) -> bool:
+        """Saved history knows the saved change, which in-memory positions alone cannot
+        after an undo past them or after reopening."""
+        if self._recorder is not None:
+            return self._recorder.is_dirty
         return self._index != self._clean_index
 
     @property
     def undo_text(self) -> str:
-        if self.can_undo:
+        if self._index > 0:
             return self._commands[self._index - 1].description
-        return ""
+        return self._recorder.undo_record_text() if self._recorder is not None else ""
 
     @property
     def redo_text(self) -> str:
-        if self.can_redo:
+        if self._index < len(self._commands):
             return self._commands[self._index].description
-        return ""
+        return self._recorder.redo_record_text() if self._recorder is not None else ""
 
     @property
     def count(self) -> int:
         return len(self._commands)
 
     # --- internal ---
+
+    def refresh(self) -> None:
+        """Emit the state signals again, as when saved history finishes loading."""
+        self._emit_signals()
+
+    def _drop_all(self) -> None:
+        """Discard every command held in memory, keeping the clean flag's meaning."""
+        self._discard(self._commands)
+        self._commands.clear()
+        self._index = 0
+        self._clean_index = -1
 
     @staticmethod
     def _discard(commands: list[BaseCommand]) -> None:

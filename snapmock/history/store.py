@@ -377,6 +377,17 @@ class HistoryStore:
             return False, None
         return True, None if row[0] is None else json.loads(row[0])
 
+    def change_index(self) -> list[tuple[int, int | None, str, str]]:
+        """Every change's id, parent, description and kind, oldest first: what undo and
+        redo need to name and walk the history without reading states."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT change_id, parent_id, description, kind FROM changes ORDER BY change_id"
+            ).fetchall()
+        return [
+            (int(r[0]), None if r[1] is None else int(r[1]), str(r[2]), str(r[3])) for r in rows
+        ]
+
     def change_count(self) -> int:
         with self._lock:
             return int(self._scalar("SELECT COUNT(*) FROM changes") or 0)

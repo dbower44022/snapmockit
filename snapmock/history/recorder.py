@@ -334,7 +334,11 @@ class Recorder(QObject):
         self._next_id = 1
         self._ids: weakref.WeakKeyDictionary[BaseCommand, int] = weakref.WeakKeyDictionary()
         self._keys: dict[int, list[ObjectKey]] = {}
-        self._parents: dict[int, int | None] = {}
+        # Every change's parent, description and kind, and each change's children: undo
+        # and redo name and walk the history from these without waiting on the database
+        self._info: dict[int, tuple[int | None, str, str]] = {}
+        self._children: dict[int | None, list[int]] = {}
+        self._clean: int | None = None
         self._pending_keys: list[ObjectKey] = []
         self._document_id = ""
         self._ready = threading.Event()
@@ -426,7 +430,7 @@ class Recorder(QObject):
                 saved = store.get_meta_int(META_SAVED_CHANGE)
                 matches = saved is not None and store.get_meta(META_SAVED_STATE_HASH) == file_hash
                 result["saved"] = saved if matches else None
-                result["parents"] = self._line_parents(store, saved) if matches else {}
+                result["changes"] = store.change_index()
             except Exception:  # noqa: BLE001
                 log.exception("could not read the history of %s", path)
                 result = {"failed": True}
@@ -435,13 +439,6 @@ class Recorder(QObject):
             self._loaded.emit()
 
         WORKER.submit(load)
-
-    @staticmethod
-    def _line_parents(store: HistoryStore, change_id: int | None) -> dict[int, int | None]:
-        if change_id is None:
-            return {}
-        line = store.ancestry(change_id)
-        return {cid: (line[n - 1] if n else None) for n, cid in enumerate(line)}
 
     def _finish_load(self) -> None:
         """Main thread: take what the worker read from the file (PRD 5.6)."""
@@ -455,7 +452,8 @@ class Recorder(QObject):
             return
         self._document_id = str(result["document_id"])
         self._next_id = int(result["next_id"])
-        self._parents.update(result["parents"])
+        for change_id, parent, description, kind in result["changes"]:
+            self._note(change_id, parent, description, kind)
         saved = result["saved"]
         if saved is None:
             # Changed outside Snapmockit, or never saved here: a new base change records
@@ -465,6 +463,10 @@ class Recorder(QObject):
         else:
             self._current = int(saved)
             self._write_current()
+        self._clean = self._current
+        # Undo and Redo name the file's changes now that they are known
+        if self._scene.command_stack.recorder is self:
+            self._scene.command_stack.refresh()
 
     def ensure_loaded(self) -> None:
         """Wait for the file's history to be read, then take it (main thread)."""
@@ -512,7 +514,8 @@ class Recorder(QObject):
         change_id = self._next_id
         self._next_id += 1
         self._current = change_id
-        self._parents[change_id] = parent
+        self._clean = change_id
+        self._note(change_id, parent, BASE_DESCRIPTION, "base")
         self._keys[change_id] = keys
 
         def write() -> None:
@@ -555,8 +558,10 @@ class Recorder(QObject):
             known = self._keys.setdefault(open_id, [])
             fresh = [k for k in keys if k not in known]
             known.extend(fresh)
-            parent = self._parents.get(open_id)
+            parent = self._parent(open_id)
             description = merged_into.description if merged_into is not None else None
+            if description is not None:
+                self._note(open_id, parent, description, "edit")
             WORKER.submit(lambda: self._write_update(open_id, parent, keys, fresh, before, after,
                                                      description))  # fmt: skip
             return
@@ -565,9 +570,9 @@ class Recorder(QObject):
         parent = self._current
         self._ids[command] = change_id
         self._keys[change_id] = keys
-        self._parents[change_id] = parent
-        self._current = change_id
         description = command.description
+        self._note(change_id, parent, description, "edit")
+        self._current = change_id
         sensitive = is_sensitive(command)
         WORKER.submit(
             lambda: self._write_change(
@@ -581,7 +586,7 @@ class Recorder(QObject):
         if self._closed or change_id is None:
             return
         self._forget(change_id)
-        self._current = self._parents.get(change_id)
+        self._current = self._parent(change_id)
         self._write_current()
 
     def after_redo(self, command: BaseCommand) -> None:
@@ -592,6 +597,114 @@ class Recorder(QObject):
         self._forget(change_id)
         self._current = change_id
         self._write_current()
+
+    # ---- the change index ----
+
+    def _note(self, change_id: int, parent: int | None, description: str, kind: str) -> None:
+        known = self._info.get(change_id)
+        self._info[change_id] = (parent, description, kind)
+        if known is None:
+            self._children.setdefault(parent, []).append(change_id)
+
+    def _parent(self, change_id: int) -> int | None:
+        info = self._info.get(change_id)
+        return None if info is None else info[0]
+
+    def description_of(self, change_id: int) -> str:
+        info = self._info.get(change_id)
+        return "" if info is None else info[1]
+
+    def kind_of(self, change_id: int) -> str:
+        info = self._info.get(change_id)
+        return "" if info is None else info[2]
+
+    def newest_child(self, change_id: int | None) -> int | None:
+        """The change Redo reaches from *change_id*: its newest child (PRD 4.4)."""
+        children = self._children.get(change_id)
+        return max(children) if children else None
+
+    def current_line(self) -> list[int]:
+        """The changes from the base change to the current one, oldest first."""
+        line: list[int] = []
+        change_id = self._current
+        while change_id is not None:
+            line.append(change_id)
+            change_id = self._parent(change_id)
+        line.reverse()
+        return line
+
+    # ---- undo and redo by change record (PRD 4.4) ----
+
+    def can_undo_record(self) -> bool:
+        if self._closed or not self._load_finished:
+            return False
+        current = self._current
+        return current is not None and self.kind_of(current) not in ("", "base")
+
+    def can_redo_record(self) -> bool:
+        if self._closed or not self._load_finished:
+            return False
+        return self.newest_child(self._current) is not None
+
+    def undo_record_text(self) -> str:
+        current = self._current
+        return (
+            self.description_of(current) if current is not None and self.can_undo_record() else ""
+        )
+
+    def redo_record_text(self) -> str:
+        child = self.newest_child(self._current) if self.can_redo_record() else None
+        return "" if child is None else self.description_of(child)
+
+    def undo_record(self) -> None:
+        """Undo the current change by applying its before states."""
+        if not self.can_undo_record() or self._current is None:
+            return
+        change_id = self._current
+        self._navigate(change_id, to_before=True)
+        self._current = self._parent(change_id)
+        self._write_current()
+
+    def redo_record(self) -> None:
+        """Redo the newest child of the current change by applying its after states."""
+        child = self.newest_child(self._current) if self.can_redo_record() else None
+        if child is None:
+            return
+        self._navigate(child, to_before=False)
+        self._current = child
+        self._write_current()
+
+    def _navigate(self, change_id: int, *, to_before: bool) -> None:
+        from snapmock.history.restore import RestoreStatesCommand
+
+        self.flush()
+        store = self._require_store()
+        record = store.change(change_id)
+        if record is None:
+            return
+        command = RestoreStatesCommand(
+            self._scene,
+            list(record.objects),
+            record.description,
+            store.tile_image,
+            to_before=to_before,
+        )
+        command.redo()
+        for obj in record.objects:
+            self._model.pop(obj.key, None)
+
+    # ---- unsaved changes ----
+
+    @property
+    def is_dirty(self) -> bool:
+        """The document differs from its last save: the current change is not the saved
+        one. Works across in-memory commands and change records alike."""
+        self.ensure_loaded()
+        return self._current != self._clean
+
+    def mark_clean(self) -> None:
+        self.ensure_loaded()
+        self._clean = self._current
 
     def _forget(self, change_id: int) -> None:
         """Drop the model's states for a change's objects; the next change that touches

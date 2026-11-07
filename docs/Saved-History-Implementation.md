@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 11-07-26 15:25 · Revision 1.3
+Last Updated: 11-07-26 15:49 · Revision 1.4
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -14,7 +14,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Done | this commit |
 | 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Done | this commit |
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
-| 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Not started — **stop**, display check | |
+| 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**, display check owed | this commit |
 | 6 | The history panel and selective undo | Not started — **stop**, display check | |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
@@ -137,10 +137,40 @@ The screenshot is one colour, so its 32 tiles are four distinct tiles: a full on
 
 **The suite** at this commit: 2079 passed, 14 skipped, 2 deselected, in 7 minutes 15 seconds. Ruff and mypy strict clean.
 
+## 7. What step 5 built
+
+- **`snapmock/history/restore.py`**: `RestoreStatesCommand`, and `apply_states`, which puts each object into a recorded state through the same deserialization opening a file uses, with image tiles joined back into pixels. Layers are created or updated first, then items removed, then added in their recorded places (`layer_index`), then layers removed, then each layer moved to its recorded place in the stack, then the canvas and its active layer, then the guides. An item whose layer has gone since goes to the nearest valid place, the active layer (PRD 4.5). `RestoreStatesCommand` declares its objects, making 49 document command classes.
+- **Undo and redo beyond the commands held in memory** (PRD 4.4). The command stack asks the recorder once its in-memory commands run out: Undo applies the current change's before states and moves to its parent; Redo applies the after states of the current change's newest child. Navigation runs `RestoreStatesCommand` directly and adds no change record. The recorder keeps every change's parent, description and kind in memory, read once at open, so the Undo and Redo menu items never wait on the database.
+- **Decided: crossing the seam clears the commands held in memory.** A restore puts new item objects in the scene, and in-memory commands still hold the old ones; running them would change items no longer shown. Once undo or redo goes past the in-memory commands, everything continues through the change records, which the user does not see. Only one option works, so this is decided, not surfaced; it becomes a PRD 1.1 change log row.
+- **Decided: "unsaved changes" now asks saved history.** For a document with history, it is dirty when its current change is not the change last saved. The in-memory stack alone cannot know a reopened file is dirty after an undo. `CommandStack.mark_clean` passes to the recorder.
+- **A reopened file's history loads in the background**; Undo and Redo wait for it if pressed before it lands, and the menu items are refreshed when it does.
+- **`project_serializer.layer_entry`** returns a copy of a layer's `item_ids` rather than the live list.
+- **Tests**: `tests/test_history/test_restore.py`. All 49 classes, plus Flatten All and a property change on a group member: the document undone by the change record must equal the document before the command, and redo by record must equal the command's own result. Acceptance criteria 1 (undo and redo across close and reopen), 3 (more than 200 changes all undone after reopening, here 211) and 8 without the panel (a branch kept, Redo not reaching it).
+
+### 7.1 Defects found in code older than this work
+
+The two-route test compares each command's own undo with the document before the command. Six command classes do not restore it exactly. The change record does, so saved history does not repeat these; the test lists them in `OWN_UNDO_DEFECTS`. None is fixed here: each is a behaviour change outside this PRD, for Doug to schedule.
+
+| Command | What its own undo gets wrong |
+|---|---|
+| `ResizeImageCommand` | Leaves an emoji's size, a callout's border radius, border width, padding and tail width, and a text item's minimum width and padding at their scaled values. Visible after Image > Resize Image then Undo. |
+| `ScaleGeometryCommand` | Divides by the factor, so undo then redo drifts a stroke width (3.5 became 3.57 in the test). |
+| `RemoveItemCommand` | Puts the item back at the top of its layer, not in its old place. A deleted item comes back in front of everything after Undo. |
+| `MoveItemToLayerCommand` | Puts the items back at the top of their old layers. |
+| `DuplicateLayerCommand` | Activates the source layer, not the layer active before. |
+| `CropCanvasCommand` | Leaves the id of an item it removed in its layer's `item_ids`, so `layers.json` names an item `items.json` lacks. Harmless on load. |
+
+Also found, not fixed: the command's own undo of Remove Guide appends the guide at the end of the guide list, where the record restores its place. Guide order carries no meaning.
+
+### 7.2 The suite
+
+The first full run crashed in `_SizeWorker.run` (`snapmock/ui/library_panel.py`), a daemon thread emitting after its owner was deleted. That crash was first seen 09-25-26 in the item lock work, passed on a rerun then, and was never fixed; it is not this work's. The rerun at this commit: 2134 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. Ruff and mypy strict clean.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.4 | 11-07-26 15:49 | Claude (Claude Code) | Step 5 done: Section 7, undo and redo by change record, two decisions, six older command defects found, the suite's known crash. |
 | 1.3 | 11-07-26 15:25 | Claude (Claude Code) | Step 4 done: Section 6, recording, packing and the working copy, five silences decided, and the stop's sample file. |
 | 1.2 | 11-07-26 15:09 | Claude (Claude Code) | Step 3 done: Section 5, every command's declaration and its test, and the source of before states decided for step 4. |
 | 1.1 | 11-07-26 14:58 | Claude (Claude Code) | Step 2 done: Section 4, the store, its tests, and the tile hash departure. |

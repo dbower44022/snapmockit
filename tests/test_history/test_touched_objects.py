@@ -173,6 +173,7 @@ def _document(scene: SnapScene) -> Doc:
     freehand = FreehandItem()
     for x in range(0, 100, 5):
         freehand.add_point(QPointF(x, (x % 20) * 1.5))
+    freehand.smooth()  # as the tool does on release
     _add(scene, freehand, upper, 120, 380)
     a = _add(scene, RectangleItem(QRectF(0, 0, 40, 40)), upper, 500, 500)
     b = _add(scene, RectangleItem(QRectF(0, 0, 40, 40)), upper, 560, 520)
@@ -243,6 +244,18 @@ def _raster_cut(d: Doc) -> BaseCommand:
 
 def _create_background(d: Doc) -> BaseCommand:
     return CreateBackgroundLayerCommand(d.scene, _picture(1200, 900, "#225522"))
+
+
+def _restore_states(d: Doc) -> BaseCommand:
+    from snapmock.history.recorder import capture
+    from snapmock.history.records import ObjectChange
+    from snapmock.history.restore import RestoreStatesCommand
+
+    state = capture(d.scene, ("item", d.rect.item_id))
+    return RestoreStatesCommand(
+        d.scene, [ObjectChange("item", d.rect.item_id, state, None)], "Undo",
+        lambda _h: None, to_before=False,
+    )  # fmt: skip
 
 
 def _import_on_new_layer(d: Doc) -> BaseCommand:
@@ -340,6 +353,15 @@ SCENARIOS: dict[type[BaseCommand], Callable[[Doc], BaseCommand]] = {
     importer._AddItemOnNewLayerCommand: _import_on_new_layer,  # noqa: SLF001
 }
 
+
+def _restore_class() -> type[BaseCommand]:
+    from snapmock.history.restore import RestoreStatesCommand
+
+    return RestoreStatesCommand
+
+
+SCENARIOS[_restore_class()] = _restore_states
+
 # Flatten All is a second shape of the merge command, with a new layer and every layer gone
 EXTRA_SCENARIOS: dict[str, Callable[[Doc], BaseCommand]] = {
     "flatten_all": lambda d: MergeLayersCommand.flatten_all(d.scene),
@@ -353,6 +375,7 @@ def document_command_classes() -> set[type[BaseCommand]]:
     """Every BaseCommand subclass the application defines that changes a document."""
     for info in pkgutil.iter_modules(snapmock.commands.__path__):
         importlib.import_module(f"snapmock.commands.{info.name}")
+    importlib.import_module("snapmock.history.restore")
     found: set[type[BaseCommand]] = set()
     pending = list(BaseCommand.__subclasses__())
     while pending:
@@ -412,7 +435,8 @@ def test_every_document_command_class_has_a_scenario() -> None:
     classes = document_command_classes()
     missing = {cls.__name__ for cls in classes - SCENARIOS.keys()}
     assert not missing, f"command classes with no scenario: {sorted(missing)}"
-    assert len(classes) == 48
+    # 47 under snapmock/commands/, the importer's, and saved history's RestoreStatesCommand
+    assert len(classes) == 49
 
 
 def test_every_document_command_class_overrides_touched_objects() -> None:
