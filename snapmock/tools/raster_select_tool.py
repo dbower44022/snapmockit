@@ -6,7 +6,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QContextMenuEvent, QCursor, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QCheckBox, QLabel, QSpinBox, QToolBar
 
 from snapmock.config.constants import DRAG_THRESHOLD
@@ -256,6 +256,15 @@ class RasterSelectTool(BaseTool):
         return False
 
     # --- key events ---
+
+    def context_menu(self, event: QContextMenuEvent) -> bool:
+        """While a selection shows, a right-click anywhere on the canvas opens Cut, Copy,
+        Delete, and Deselect for it (Navigation PRD 5.5.6); otherwise no menu."""
+        if not self.has_active_selection:
+            return False
+        from snapmock.ui.context_menus import show_raster_selection_context_menu
+
+        return show_raster_selection_context_menu(self, event)
 
     def handle_escape(self) -> bool:
         """Escape drops the selection in progress or the marquee (Navigation PRD Section 5);

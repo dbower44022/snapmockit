@@ -12,9 +12,11 @@ from PyQt6.QtWidgets import QMenu
 
 if TYPE_CHECKING:
     from PyQt6.QtCore import QPointF
+    from PyQt6.QtGui import QContextMenuEvent
 
     from snapmock.core.layer_manager import LayerManager
     from snapmock.main_window import MainWindow
+    from snapmock.tools.base_tool import BaseTool
 
 
 def build_canvas_context_menu(parent: MainWindow, scene_pos: QPointF | None = None) -> QMenu:
@@ -240,6 +242,43 @@ def build_item_context_menu(parent: MainWindow, scene_pos: QPointF | None = None
         props_action.triggered.connect(parent._show_item_properties)  # noqa: SLF001
 
     return menu
+
+
+def build_raster_selection_context_menu(parent: MainWindow) -> QMenu:
+    """Build the menu shown when right-clicking the canvas while a marquee or a lasso
+    selection shows (Navigation PRD 5.5.6; Doug's decision A of 11-07-26).
+
+    Each row runs what its key does: Ctrl+X, Ctrl+C, Delete, and Escape.
+    """
+    menu = QMenu(parent)
+    rows = (
+        ("Cut", parent._edit_cut),  # noqa: SLF001
+        ("Copy", parent._edit_copy),  # noqa: SLF001
+        ("Delete", parent._edit_delete),  # noqa: SLF001
+        None,
+        ("Deselect", parent._edit_deselect),  # noqa: SLF001
+    )
+    for row in rows:
+        if row is None:
+            menu.addSeparator()
+            continue
+        label, handler = row
+        action = menu.addAction(label)
+        if action is not None:
+            action.triggered.connect(handler)
+    return menu
+
+
+def show_raster_selection_context_menu(tool: BaseTool, event: QContextMenuEvent) -> bool:
+    """Open the raster selection menu for *tool*'s view at *event*; True when shown."""
+    view = tool._view  # noqa: SLF001
+    if view is None:
+        return False
+    parent = view.window()
+    if parent is None or not hasattr(parent, "selection_manager"):
+        return False
+    build_raster_selection_context_menu(parent).exec(event.globalPos())  # type: ignore[arg-type]
+    return True
 
 
 def build_layer_panel_context_menu(

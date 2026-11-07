@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Navigation &amp; Raster Operations</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.16</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.17</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Select / Move · Pan · Zoom · Raster selection · Crop · Resize canvas · Border · Copy, cut, paste, duplicate</dd>
-    <dt>Document version</dt><dd>1.16</dd>
-    <dt>Last Updated</dt>    <dd>11-07-26 00:53</dd>
+    <dt>Document version</dt><dd>1.17</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 01:43</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.17</td>
+        <td class="nowrap">11-07-26 01:43</td>
+        <td>Doug Bower</td>
+        <td><strong>5.5.6</strong> (new): a right-click on the canvas while a raster or lasso selection shows opens a menu of Cut, Copy, Delete, and Deselect, each running what its key does (Doug's request and decision A of 11-07-26, over B, Cut and Copy only). Built in <code>snapmock/ui/context_menus.py</code> (<code>build_raster_selection_context_menu</code>) and the two tools' <code>context_menu</code>; tests in <code>tests/test_raster_selection_context_menu.py</code>.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.16</td>
         <td class="nowrap">11-07-26 00:53</td>
@@ -178,6 +185,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">11-07-26 01:43</td>
+        <td>5.5.6</td>
+        <td>Added / Decision</td>
+        <td><strong>Added</strong> (Doug's decision A of 11-07-26; the 1.17 revision row): the raster selection context menu, Cut, Copy, Delete, and Deselect. Paste is left out, since a paste leaves the selection tool and drops the marquee.</td>
+      </tr>
       <tr>
         <td class="nowrap">11-07-26 00:53</td>
         <td>5.5.2, 5.5.5</td>
@@ -1307,6 +1320,19 @@ of a screenshot, cutting or copying it, and pasting it as a movable element.</p>
   nothing.</li>
   <li>Push a RasterCutCommand, so one undo restores the pixels. The selection is
   dismissed.</li>
+</ul>
+
+<p><strong>5.5.6 Context menu on a raster selection, added 11-07-26:</strong></p>
+
+<ul>
+  <li>While a raster or lasso selection shows, a right-click anywhere on the canvas, inside
+  the selection or outside it, opens a menu: Cut, Copy, Delete, a separator, and Deselect.
+  The selection stays in place until a row is chosen.</li>
+  <li>Each row runs exactly what its key does: Cut as Ctrl+X (5.5.2), Copy as Ctrl+C
+  (5.5.1), Delete as the Delete key (5.5.5), and Deselect as Escape.</li>
+  <li>Paste is not offered: a paste switches to the Select tool and drops the selection.</li>
+  <li>With the Raster or Lasso Selection tool active and no selection showing, or a lasso
+  still being drawn, a right-click opens no menu.</li>
 </ul>
 
 <h3 id="s5-6">Marching Ants Rendering</h3>
