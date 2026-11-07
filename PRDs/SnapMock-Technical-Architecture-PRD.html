@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.80</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.81</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.80</dd>
-    <dt>Last Updated</dt>    <dd>11-07-26 00:53</dd>
+    <dt>Document version</dt><dd>1.81</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 12:35</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.81</td>
+        <td class="nowrap">11-07-26 12:35</td>
+        <td>Doug Bower</td>
+        <td>Saved history (Saved History PRD 1.0, approved by Doug on 11-07-26). <strong>4.1</strong>: <code>project_id</code>, never implemented, becomes <code>document_id</code>, the manifest field that PRD defines, and <code>history_format_version</code> is added. <strong>4.5</strong> (new): the saved history model. <strong>Section 10</strong>: the new <code>snapmock/history/</code> package, <code>ui/history_panel.py</code>, and <code>tests/test_history/</code>. No code yet.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.80</td>
         <td class="nowrap">11-07-26 00:53</td>
@@ -686,6 +693,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">11-07-26 12:35</td>
+        <td>4.1, 4.5, 10</td>
+        <td>Added</td>
+        <td><strong>Added</strong> (Saved History PRD 1.0, Doug's decisions of 11-07-26.) Every change is recorded in a SQLite database stored uncompressed as <code>history/history.db</code> inside the <code>.smk</code> archive. 4.1's <code>project_id</code> row is renamed <code>document_id</code>: the field was specified but never written, and the Saved History PRD gives it its first use. 4.5 states the history model. Section 10 gains the <code>history</code> package, the history panel module and its tests.</td>
+      </tr>
       <tr>
         <td class="nowrap">11-07-26 00:53</td>
         <td>4.1, 6.1</td>
@@ -1405,6 +1418,7 @@
         <li><a href="#s4-2">Annotation Item Type Hierarchy</a></li>
         <li><a href="#s4-3">Common Vector Properties</a></li>
         <li><a href="#s4-4">Tool Preset and Tool Theme Models</a></li>
+        <li><a href="#s4-5">Saved History Model</a></li>
       </ol>
     </li>
     <li><a href="#s5">Signal &amp; Event Architecture</a>
@@ -2216,7 +2230,8 @@ SnapMock augments this with:</p>
     <tr><th>Field</th><th>Type</th><th>Description</th></tr>
   </thead>
   <tbody>
-    <tr><th><code>project_id</code></th><td>UUID</td><td>Unique project identifier.</td></tr>
+    <tr><th><code>document_id</code></th><td>str</td><td>Permanent unique document identifier, 32 hexadecimal characters, created once and never changed by a save; kept by every copy of the file. Written to <code>manifest.json</code> (Saved History PRD 3.2). Named <code>project_id</code> before version 1.81, when it was specified but never written.</td></tr>
+    <tr><th><code>history_format_version</code></th><td>int</td><td>1. Present in <code>manifest.json</code> only when the archive holds <code>history/history.db</code> (Section 4.5). Optional, so <code>format_version</code> stays 1.</td></tr>
     <tr><th>name</th><td>str</td><td>Project name (derived from filename).</td></tr>
     <tr><th><code>canvas_width</code></th><td>int</td><td>Canvas width in pixels.</td></tr>
     <tr><th><code>canvas_height</code></th><td>int</td><td>Canvas height in pixels.</td></tr>
@@ -2345,6 +2360,37 @@ document unchanged; a reader refuses a newer <code>format_version</code> and ski
 cannot decode. Values are encoded by type: colours as <code>{"$color": "#AARRGGBB"}</code>,
 alignment flags as <code>{"$alignment": int}</code>, the text and callout enumerations as
 <code>{"$enum": name, "value": value}</code>, and numbers, booleans, and strings as themselves.</p>
+
+<h3 id="s4-5">Saved History Model</h3>
+
+<p>The Saved History PRD is the authority for this model; this section states what other subsystems
+must know. Every change to a document is a <strong>change record</strong> in a SQLite database. While
+the document is open the database is a <strong>working copy</strong> in the application data folder
+(<code>~/.local/share/Snapmockit/history/</code> on Linux), written by
+<code>snapmock/history/store.py</code>. Every write of a <code>.smk</code> file (Save, Save As,
+autosave, library write-back) packs a consistent copy of it into the archive as
+<code>history/history.db</code>, stored with no compression. <code>.snagx</code> files and exported
+images carry no history.</p>
+
+<p><strong>Tables.</strong> <code>meta</code> (key and value pairs: format version, document
+identifier, current change, saved change, saved state hash); <code>changes</code> (one row per change
+record: <code>parent_id</code>, so branches survive; <code>kind</code> of <code>base</code>,
+<code>edit</code>, or <code>selective_undo</code>; <code>sensitive</code>; a reserved
+<code>label</code>); <code>change_objects</code> (per touched object, its state before and after; a
+null before means created, a null after means removed); <code>states</code> (object states in the
+<code>items.json</code> and <code>layers.json</code> form, stored once by hash); <code>tiles</code>
+(256 by 256 pixel image tiles, stored once by hash). The database runs with
+<code>secure_delete</code> on and is compacted after any deletion.</p>
+
+<p><strong>Rules for other subsystems.</strong> <code>BaseCommand</code> gains
+<code>touched_objects()</code>: every command declares the items, layers, canvas, and guide set it
+changes, and the recorder in <code>CommandStack</code> serializes exactly those, before and after.
+Undo of commands held in memory still runs their own <code>undo()</code>; undo beyond them, and every
+undo after reopening, goes through <code>RestoreStatesCommand</code>, so all mutations still pass
+through the command stack. Item serialization is the single format: an object state is what
+<code>serialize()</code> returns, with inline raster data replaced by a tile grid, and restoring it
+uses <code>deserialize()</code>. Any code that rewrites a <code>.smk</code> archive entry by entry
+keeps each entry's own compression.</p>
 
 <h2 id="s5">Signal &amp; Event Architecture</h2>
 
@@ -2607,6 +2653,14 @@ docstring.</p>
         tool_themes.py            # tool presets and themes: model, codec, JSON stores, session state, .smktheme
         update_check.py           # Check for Updates: the GitHub releases query of General UI PRD 3.8 (Help menu)
         view.py                   # QGraphicsView with zoom, pan, and tool event routing
+    history/                      # saved history: the change records inside every .smk file (Saved History PRD)
+        packing.py                # read history/history.db out of a .smk archive and write it back
+        records.py                # change record and object state data classes
+        recorder.py               # the CommandStack hook that writes one change record per change
+        recovery.py               # crash recovery from working copies left by an unclean exit
+        restore.py                # RestoreStatesCommand and the selective undo dependency rule
+        store.py                  # the working copy: the SQLite history database of one open document
+        tiles.py                  # 256 by 256 pixel image tiles: split, hash, join
     io/                           # File I/O — project save/load, import/export, Snagit…
         exporter.py               # export scene to PNG, JPG, SVG, PDF
         importer.py               # import images into the scene
@@ -2700,6 +2754,7 @@ docstring.</p>
         export_dialog.py          # Export dialog: format options, region, output path, preview, size estimate
         find_replace_bar.py       # inline find/replace bar for rich text editing
         find_replace_color_dialog.py # find and replace a colour across all items (Edit menu)
+        history_panel.py          # dock widget listing the current branch of the saved history, with selective undo
         icons.py                  # icon names for tools, menu actions, and panel buttons
         item_properties_dialog.py # inspect and edit properties of a SnapGraphicsItem
         layer_panel.py            # dock widget showing the layer stack
@@ -2756,6 +2811,7 @@ tests/
     test_constants.py
     test_context_menus.py
     test_documents.py
+    test_history/
     test_integration.py
     test_inter_tool.py
     test_io/

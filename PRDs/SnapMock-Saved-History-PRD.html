@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saved History — SnapMock Product Requirements Document</title>
+<link rel="stylesheet" href="prd.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="doc-head">
+  <h1>Saved History</h1>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.0</span>
+  <dl class="doc-meta">
+    <dt>Product</dt>         <dd>Snapmockit (import package <code>snapmock</code>) — open source screenshot annotation and user interface mockup tool</dd>
+    <dt>Covers</dt>          <dd>Undo history saved inside the project file · History panel · Selective undo · Crash recovery · History privacy</dd>
+    <dt>Document version</dt><dd>1.0</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 12:35</dd>
+    <dt>Author</dt>          <dd>Doug Bower</dd>
+    <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
+  </dl>
+</header>
+
+<section class="front-matter">
+
+  <h2 class="unnumbered">Revision control</h2>
+  <table>
+    <colgroup><col class="w-narrow"><col class="w-short"><col class="w-short"><col><col class="w-short"></colgroup>
+    <thead>
+      <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1.0</td>
+        <td class="nowrap">11-07-26 12:35</td>
+        <td>Doug Bower</td>
+        <td>Approved by Doug as written, 11-07-26. The draft answers to the five open questions in Section 11 stand. Section 1.3: the Technical Architecture PRD amendment is made, in its version 1.81.</td>
+        <td><span class="status agreed">Approved</span></td>
+      </tr>
+      <tr>
+        <td>0.1</td>
+        <td class="nowrap">11-07-26 12:29</td>
+        <td>Doug Bower</td>
+        <td>First draft. Written from the five decisions taken on 11-07-26 (Section 1.4). Drafted by Claude (Claude Code) for Doug's review; no code exists for it yet.</td>
+        <td><span class="status closed">Superseded</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="unnumbered">Change log</h2>
+  <table>
+    <colgroup><col class="w-short"><col class="w-short"><col class="w-short"><col></colgroup>
+    <thead>
+      <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="nowrap">11-07-26 12:35</td>
+        <td>1.3, 11</td>
+        <td>Resolved</td>
+        <td>Approved as written. The Section 11 draft answers are adopted. The Technical Architecture PRD amendment named in 1.3 is made (its version 1.81: Sections 4.1, 4.5, 10).</td>
+      </tr>
+      <tr>
+        <td class="nowrap">11-07-26 12:29</td>
+        <td>All</td>
+        <td>Added</td>
+        <td>Document created. Decisions adopted: storage option B (a history database inside the <code>.smk</code> archive), selective undo option A, branches option B, privacy option B, first-release scope option A.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="unnumbered">Contents</h2>
+  <ol class="toc">
+    <li><a href="#s1">Document Overview</a>
+      <ol>
+        <li><a href="#s1-1">Purpose</a></li>
+        <li><a href="#s1-2">Scope</a></li>
+        <li><a href="#s1-3">Dependencies</a></li>
+        <li><a href="#s1-4">Decisions Adopted</a></li>
+        <li><a href="#s1-5">Terms</a></li>
+      </ol>
+    </li>
+    <li><a href="#s2">User Experience</a>
+      <ol>
+        <li><a href="#s2-1">Undo and Redo Across Sessions</a></li>
+        <li><a href="#s2-2">The History Panel</a></li>
+        <li><a href="#s2-3">Selective Undo</a></li>
+        <li><a href="#s2-4">The History Indicator</a></li>
+        <li><a href="#s2-5">Clear History</a></li>
+        <li><a href="#s2-6">Save As and Include History</a></li>
+        <li><a href="#s2-7">The Flatten and Erase Warning</a></li>
+        <li><a href="#s2-8">Crash Recovery</a></li>
+        <li><a href="#s2-9">Preferences</a></li>
+      </ol>
+    </li>
+    <li><a href="#s3">File Format</a>
+      <ol>
+        <li><a href="#s3-1">Archive Layout</a></li>
+        <li><a href="#s3-2">manifest.json Extension</a></li>
+        <li><a href="#s3-3">The History Database</a></li>
+        <li><a href="#s3-4">Object States</a></li>
+        <li><a href="#s3-5">Image Tiles</a></li>
+        <li><a href="#s3-6">Compatibility</a></li>
+      </ol>
+    </li>
+    <li><a href="#s4">Recording Changes</a>
+      <ol>
+        <li><a href="#s4-1">What Each Command Declares</a></li>
+        <li><a href="#s4-2">Merged and Grouped Commands</a></li>
+        <li><a href="#s4-3">The Base Change</a></li>
+        <li><a href="#s4-4">Undo Within a Session and After Reopening</a></li>
+        <li><a href="#s4-5">The Dependency Rule</a></li>
+      </ol>
+    </li>
+    <li><a href="#s5">Working Copy Lifecycle</a>
+      <ol>
+        <li><a href="#s5-1">Open</a></li>
+        <li><a href="#s5-2">Edit</a></li>
+        <li><a href="#s5-3">Save, Autosave and Library Write-Back</a></li>
+        <li><a href="#s5-4">Close</a></li>
+        <li><a href="#s5-5">Copies and the Document Identifier</a></li>
+        <li><a href="#s5-6">The Saved State Check</a></li>
+      </ol>
+    </li>
+    <li><a href="#s6">Pruning</a></li>
+    <li><a href="#s7">Privacy</a></li>
+    <li><a href="#s8">Performance Requirements</a></li>
+    <li><a href="#s9">Placement in the Code</a></li>
+    <li><a href="#s10">Acceptance Criteria</a></li>
+    <li><a href="#s11">Open Questions</a></li>
+    <li><a href="#s12">Backlog</a></li>
+  </ol>
+
+</section>
+
+<h2 id="s1">Document Overview</h2>
+
+<h3 id="s1-1">Purpose</h3>
+<p>Today a document's undo history lives only in memory. It is capped at 200 commands (<code>UNDO_LIMIT</code>) and is lost when the document closes. This document specifies a saved history. Every change is recorded in a database stored inside the <code>.smk</code> file. Undo and redo then work after the file is closed and reopened, and after the file is copied to another folder or another computer.</p>
+
+<h3 id="s1-2">Scope</h3>
+<p>In scope for the first release:</p>
+<ul>
+  <li>Recording every change to a history database, and carrying that database inside the <code>.smk</code> file.</li>
+  <li>Undo and redo across sessions, without the 200-command cap for saved history.</li>
+  <li>Branches kept in the file when an undo is followed by a new change, but not shown.</li>
+  <li>The history panel, with selective undo.</li>
+  <li>The history indicator, Clear History, the Include History choice on Save As, and the flatten and erase warning.</li>
+  <li>Crash recovery from the working copy.</li>
+  <li>Pruning, with a size limit in Preferences.</li>
+</ul>
+<p>Out of scope: Snagit <code>.snagx</code> files and every exported image format carry no history. Section 12 lists the features deferred to the backlog.</p>
+
+<h3 id="s1-3">Dependencies</h3>
+<ul>
+  <li><strong>Technical Architecture PRD.</strong> The command stack (Section 3), the data models (Section 4), the performance requirements (Section 8) and the directory structure (Section 10). Section 10 is amended for the new history package, and Section 4.5 states the history model, in its version 1.81 (Section 9 here).</li>
+  <li><strong>Library PRD.</strong> Library files are written back after every change, 300 milliseconds after the last one (<code>LIBRARY_WRITE_BACK_DELAY_MS</code>). Library Export in the SnapMock Project format copies the file.</li>
+  <li><strong>General UI PRD.</strong> The File menu, autosave every 2 minutes, the status bar, the dock panels and Preferences.</li>
+  <li><strong>Navigation and Raster Operations PRD.</strong> Flatten All, Merge Down, Merge Visible, Crop, and Delete or Cut on a marquee.</li>
+  <li><strong>Blur, Highlighter and Eyedropper Tools PRD.</strong> A blur is a live item over the picture. It hides nothing permanently until the layers are flattened.</li>
+</ul>
+
+<h3 id="s1-4">Decisions Adopted</h3>
+<p>Five decisions were taken on 11-07-26, before this document was drafted. Each is restated here so the sections that depend on it can be read alone.</p>
+<table>
+  <colgroup><col class="w-medium"><col><col class="w-wide"></colgroup>
+  <thead>
+    <tr><th>Decision</th><th>Choice</th><th>Consequence in this document</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>Where history is stored</th><td>Option B. A SQLite database, <code>history.db</code>, stored uncompressed inside the <code>.smk</code> ZIP archive. A working copy outside the file takes the changes while the document is open, and is packed into the archive on save. Rejected: turning the <code>.smk</code> file into a SQLite database (a format migration), and a separate history file beside the <code>.smk</code> file (a copy would lose the history).</td><td>Sections 3, 5.</td></tr>
+    <tr><th>Undoing out of order</th><td>Option A, selective undo. An earlier change can be undone while later changes are kept, unless a later change touched the same objects. In that case the app offers to undo them together. Free reordering of changes goes to the backlog.</td><td>Sections 2.3, 4.5.</td></tr>
+    <tr><th>Branches</th><td>Option B. Each change record names the change before it, so undone changes survive a new change as a branch inside the file. The first release walks and shows only the current branch.</td><td>Sections 3.3, 4.4.</td></tr>
+    <tr><th>Protecting flattened and erased content</th><td>Option B. A history indicator, File &gt; Clear History, an Include History choice on Save As, and a once-per-file warning on save when the history holds a flatten or an erase.</td><td>Sections 2.4 to 2.7, 7.</td></tr>
+    <tr><th>First-release scope</th><td>Option A. The required features only. Named versions, reverting one item, and replay go to the backlog. The file format reserves a label field so named versions need no migration.</td><td>Sections 1.2, 3.3, 12.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="s1-5">Terms</h3>
+<dl>
+  <dt>Change</dt><dd>One user action that alters the document, as one undo step: a drag, a property edit, a paste, a flatten.</dd>
+  <dt>Change record</dt><dd>The row in the history database that describes one change: its description, its time, the change before it, and the state of every object it touched before and after.</dd>
+  <dt>Object</dt><dd>A part of the document whose state a change record saves: one item, one layer, the canvas, or the guide set.</dd>
+  <dt>Object state</dt><dd>The serialized form of one object at one moment, in the same JSON form that <code>items.json</code> and <code>layers.json</code> use.</dd>
+  <dt>Image tile</dt><dd>A square piece of a raster image, 256 by 256 pixels, stored once in the history database and named by a hash of its pixels.</dd>
+  <dt>Branch</dt><dd>A sequence of changes that leaves the main line when the user undoes and then makes a new change. The undone changes form one branch and the new change starts another.</dd>
+  <dt>Current branch</dt><dd>The line of changes from the first change to the change the document now shows, plus any redo changes ahead of it.</dd>
+  <dt>Selective undo</dt><dd>Undoing one earlier change on the current branch while keeping the later changes.</dd>
+  <dt>Dependent change</dt><dd>A later change on the current branch that touched an object the earlier change also touched.</dd>
+  <dt>Working copy</dt><dd>The history database outside the file, in the application data folder, that receives changes while the document is open.</dd>
+  <dt>Base change</dt><dd>The first change record of a history, holding the state of every object when recording began.</dd>
+  <dt>Sensitive change</dt><dd>A change that destroys pixels or bakes live items into pixels, and so may be used to hide content: Flatten All, Merge Down, Merge Visible, Crop, and Delete or Cut on a marquee.</dd>
+  <dt>Document identifier</dt><dd>A permanent unique ID, created when a document is first saved with history, stored in <code>manifest.json</code>.</dd>
+</dl>
+
+<h2 id="s2">User Experience</h2>
+
+<h3 id="s2-1">Undo and Redo Across Sessions</h3>
+<p>Edit &gt; Undo (Ctrl+Z) and Edit &gt; Redo (Ctrl+Y) behave as they do today while the document is open. After the file is closed and reopened, Undo continues backward through the saved history, change by change, to the base change. The Undo menu item names the change, as it does today: "Undo Add Arrow".</p>
+<p>Undo stops at the base change. The base change itself can't be undone: it is the state the history started from.</p>
+<p>Undoing and then making a new change starts a new branch. The undone changes stay in the file, but Redo no longer reaches them and the history panel doesn't show them in the first release.</p>
+<p>A document reopened from a file has nothing to redo, unless it was saved after an undo. In that case Redo continues along the current branch from the saved point.</p>
+
+<h3 id="s2-2">The History Panel</h3>
+<p>View &gt; Show History Panel opens a dock panel, following the wording of View &gt; Show Layer Panel. It docks on the right by default, with the Layers and Properties panels. It lists the changes on the current branch, newest at the top. Each row shows:</p>
+<ul>
+  <li>a small thumbnail of the document after the change;</li>
+  <li>the change description, the same text the Undo menu shows;</li>
+  <li>the time of the change, as a time for today and as a date for earlier days.</li>
+</ul>
+<p>The row of the change the document now shows is highlighted. Rows above it are redo changes and are drawn dimmed. Clicking a row takes the document to the state after that change, by undoing or redoing along the current branch. That is navigation, not a new change.</p>
+<p>A row for a sensitive change carries a small warning mark, so the user can see where the flatten or erase happened.</p>
+<p>Thumbnails are drawn in the background after each change and kept in the working copy only. For history loaded from a file, a thumbnail is drawn when its row first scrolls into view. Thumbnails are never stored in the <code>.smk</code> file.</p>
+
+<h3 id="s2-3">Selective Undo</h3>
+<p>Right-clicking a row in the history panel offers "Undo This Change". It is offered only for changes that are before the current point on the current branch.</p>
+<p>If no later change is a dependent change, selective undo restores the "before" state of every object the chosen change touched. The later changes stay. The selective undo is recorded as a new change, named "Undo Blur" for example, so Ctrl+Z brings the original change back.</p>
+<p>If one or more later changes are dependent changes, the menu item reads "Undo This Change and 2 Later Changes…". Choosing it opens a confirmation that names the dependent changes. The dependencies are found transitively: a change that depends on a dependent change is also included. Confirming undoes all of them as one new change.</p>
+<p>The base change can't be selectively undone.</p>
+<p>Example: changes 1 Add Arrow, 2 Add Blur, 3 Add Text, 4 Recolour Arrow. "Undo This Change" on change 2 removes the blur and keeps 3 and 4. On change 1 the item reads "Undo This Change and 1 Later Change…", naming change 4.</p>
+
+<h3 id="s2-4">The History Indicator</h3>
+<p>The status bar gains a history segment. It reads "History: 42 changes", counting the changes on the current branch up to the current point. Clicking it opens the history panel.</p>
+<p>When the current branch holds a sensitive change, the segment shows a warning icon and its tooltip reads "This file's history can restore content that was flattened or erased."</p>
+<p>A document with no recorded changes beyond the base change shows "History: none".</p>
+
+<h3 id="s2-5">Clear History</h3>
+<p>File &gt; Clear History removes all history from the open document. The current state becomes the new base change. A confirmation names what is lost: "Remove all 42 changes from this document's history? Undo will not be able to go back past this point. This cannot be undone." Clear History applies to the working copy at once and reaches the file on the next save. For a library file, the next write-back carries it.</p>
+
+<h3 id="s2-6">Save As and Include History</h3>
+<p>Save As offers an Include History checkbox, checked by default. Unchecked, the new file gets a history holding only a base change of its current state. The open document keeps its own full history in memory and in its working copy either way. The same choice applies where a library file is copied out: Library Export in the SnapMock Project format, and Save As on a library file, which writes a copy.</p>
+<p>Saving to the Snagit format writes no history, as today.</p>
+
+<h3 id="s2-7">The Flatten and Erase Warning</h3>
+<p>When the user saves with File &gt; Save or File &gt; Save As, and the history being written holds a sensitive change, the app asks once before writing:</p>
+<blockquote>This file's history can restore content you flattened or erased. Anyone you send the file to could undo it.</blockquote>
+<p>The three choices are:</p>
+<ul>
+  <li><strong>Keep History.</strong> The file is saved with its full history.</li>
+  <li><strong>Remove History Before the Flatten.</strong> The history is cut at the most recent sensitive change. The state just after it becomes the new base change. Every change before it, and every branch that doesn't start after it, is deleted from the history before the file is written.</li>
+  <li><strong>Don't Ask Again for This File.</strong> Saves with the full history and records the choice in the history database. The choice covers the sensitive changes that exist at that moment. A later sensitive change asks again.</li>
+</ul>
+<p>Autosave and library write-back never ask. They write the history as it stands, because the file stays on the user's own disk. The warning comes where the file is copied out instead: Save As, and Library Export in the SnapMock Project format, as Section 2.6 describes.</p>
+
+<h3 id="s2-8">Crash Recovery</h3>
+<p>At startup, the app looks for working copies left by a session that didn't close cleanly. For each one that holds changes after its last save, it offers: "Snapmockit closed unexpectedly. Recover the unsaved changes to login-bug.smk?" The choices are Recover and Discard.</p>
+<ul>
+  <li><strong>Recover</strong> opens the document and replays the changes after the last save, leaving the document dirty, so the user decides whether to save.</li>
+  <li><strong>Discard</strong> deletes the working copy.</li>
+</ul>
+<p>An untitled document that was never saved is recovered as a new untitled document. This recovery sits beside autosave, which still runs every 2 minutes for files that have a path.</p>
+
+<h3 id="s2-9">Preferences</h3>
+<p>Preferences &gt; Performance gains <strong>Saved history size limit per file</strong>: Unlimited by default, or a value in megabytes. Section 6 says what happens when a file goes over it.</p>
+<p>The existing <strong>Undo history limit</strong> (10 to 1000, default 200) keeps its meaning for the commands held in memory during a session. Its label changes to "In-memory undo steps". Undo past that limit continues through the saved history.</p>
+
+<h2 id="s3">File Format</h2>
+
+<h3 id="s3-1">Archive Layout</h3>
+<p>A <code>.smk</code> file stays a ZIP archive. Its existing entries are unchanged: <code>manifest.json</code>, <code>layers.json</code>, <code>items.json</code>, <code>thumbnails/thumb.png</code>, and any mask files under <code>raster/</code>. One entry is added:</p>
+<ul>
+  <li><code>history/history.db</code>, a SQLite database, stored with no compression (<code>ZIP_STORED</code>). Its image data is already PNG and doesn't compress further, so skipping compression keeps saves fast.</li>
+</ul>
+<p>The archive is still written to a temporary file and renamed over the original, as <code>save_project</code> does today. A crash during a save can't damage the file.</p>
+
+<h3 id="s3-2">manifest.json Extension</h3>
+<p>Two fields are added. Both are optional, so <code>format_version</code> stays 1, following the precedent of the canvas colour and border fields.</p>
+<table>
+  <colgroup><col class="w-medium"><col class="w-short"><col></colgroup>
+  <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>document_id</code></td><td>string</td><td>The document identifier: 32 hexadecimal characters, created once, never changed by a save.</td></tr>
+    <tr><td><code>history_format_version</code></td><td>integer</td><td>1 for this document. Present only when <code>history/history.db</code> is present.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="s3-3">The History Database</h3>
+<p>The database has five tables. All writes use transactions, one per change.</p>
+<table>
+  <colgroup><col class="w-medium"><col></colgroup>
+  <thead><tr><th>Table</th><th>Columns and meaning</th></tr></thead>
+  <tbody>
+    <tr><th><code>meta</code></th><td>Key and value pairs. <code>history_format_version</code>; <code>document_id</code>; <code>current_change_id</code>, the change the document shows; <code>saved_change_id</code>, the change the file was last saved at; <code>saved_state_hash</code> (Section 5.6); <code>sensitive_prompt_suppressed_through</code>, the newest sensitive change covered by "Don't Ask Again" (Section 2.7).</td></tr>
+    <tr><th><code>changes</code></th><td>One row per change record. <code>change_id</code> (integer, increasing); <code>parent_id</code> (the change before it, null for the base change); <code>created_at</code> (local date and time, ISO 8601); <code>description</code>; <code>kind</code> (<code>base</code>, <code>edit</code>, or <code>selective_undo</code>); <code>undoes</code> (for a selective undo, the change identifiers it undid); <code>sensitive</code> (0 or 1); <code>label</code> (reserved for named versions, always null in the first release); <code>app_version</code>.</td></tr>
+    <tr><th><code>change_objects</code></th><td>One row per object a change touched. <code>change_id</code>; <code>object_kind</code> (<code>item</code>, <code>layer</code>, <code>canvas</code>, or <code>guides</code>); <code>object_id</code> (the item or layer identifier, or empty for the canvas and the guide set); <code>before_state</code>; <code>after_state</code>. A null <code>before_state</code> means the change created the object; a null <code>after_state</code> means it removed it. Indexed on <code>object_kind</code> and <code>object_id</code> for the dependency rule.</td></tr>
+    <tr><th><code>states</code></th><td>One row per distinct object state. <code>state_id</code>; <code>hash</code> (SHA-256 of the JSON, unique); <code>json</code>. A state shared by many changes is stored once.</td></tr>
+    <tr><th><code>tiles</code></th><td>One row per distinct image tile. <code>hash</code> (SHA-256 of the raw pixels); <code>width</code>; <code>height</code>; <code>png</code>.</td></tr>
+  </tbody>
+</table>
+<p>The database runs with <code>PRAGMA secure_delete = ON</code>, so deleted rows are overwritten rather than left in free pages. After a history cut or Clear History, the database is compacted (<code>VACUUM</code>) before it is packed. Without both, removed content could still be read from the file's raw bytes.</p>
+
+<h3 id="s3-4">Object States</h3>
+<p>An item's state is the dictionary its <code>serialize()</code> method returns today, with one change: inline raster data, the base64 PNG of a raster region, is replaced by a tile grid (Section 3.5). A layer's state is its <code>layers.json</code> entry. The canvas state is the <code>canvas</code> block of <code>manifest.json</code> plus the active layer. The guide set is the <code>guides</code> list.</p>
+<p>Restoring a state uses the same deserialization that opening a file uses. No second serialization format exists to drift out of step.</p>
+
+<h3 id="s3-5">Image Tiles</h3>
+<p>A raster image in an object state is stored as its width, its height, and a grid of tile hashes, row by row. Each tile is 256 by 256 pixels; edge tiles are smaller. A tile already in the <code>tiles</code> table is not stored again. A raster edit that changes one area of a large screenshot therefore stores only the tiles that area covers.</p>
+<p>The same applies to a freeform blur's mask.</p>
+
+<h3 id="s3-6">Compatibility</h3>
+<ul>
+  <li>A <code>.smk</code> file without <code>history/history.db</code> opens normally. Recording starts with a base change of its state at open.</li>
+  <li>Earlier Snapmockit versions read <code>manifest.json</code>, <code>layers.json</code>, <code>items.json</code> and mask files by name and ignore other entries (verified in <code>load_project</code>). They open new files and ignore the history. A save by an earlier version writes a fresh archive without the history, so stale history can't survive.</li>
+  <li><code>update_library_metadata</code> copies every entry it doesn't rewrite, so renaming a library file keeps its history. It currently recompresses every entry it copies; it must keep each entry's own compression, so <code>history/history.db</code> stays uncompressed.</li>
+  <li>A <code>history_format_version</code> higher than the running app knows opens the document without its history. The status bar explains, and the history is kept unchanged in the file unless the user saves.</li>
+</ul>
+
+<h2 id="s4">Recording Changes</h2>
+
+<h3 id="s4-1">What Each Command Declares</h3>
+<p><code>BaseCommand</code> gains one method, <code>touched_objects()</code>. It returns the objects the command changes, as pairs of object kind and object identifier. Each of the 47 command classes implements it. The recorder in the command stack uses it this way:</p>
+<ol>
+  <li>Before a command runs, the recorder serializes the "before" state of each declared object.</li>
+  <li>The command runs as it does today.</li>
+  <li>The recorder serializes the "after" state of each object and writes one change record.</li>
+</ol>
+<p>Declaring the objects keeps recording cheap: only touched objects are serialized, never the whole document. A test serializes the whole document before and after every command class and fails if any object changed that the command didn't declare.</p>
+
+<h3 id="s4-2">Merged and Grouped Commands</h3>
+<p>Commands that merge into the previous command (<code>merge_id</code>), such as a continuous drag or nudges with the arrow keys, update their open change record instead of adding a new one. The "after" states are rewritten and the "before" states are kept. A <code>MacroCommand</code> is one change, touching the union of its parts' objects.</p>
+
+<h3 id="s4-3">The Base Change</h3>
+<p>When recording starts, a base change records the "after" state of every object. Recording starts when a document is created, opened from a file without history, or opened from an image. The base change makes the history complete on its own: the working copy alone can rebuild any state, which crash recovery needs for untitled documents. Its tiles are shared with later changes, so it costs one copy of the starting image.</p>
+
+<h3 id="s4-4">Undo Within a Session and After Reopening</h3>
+<p>While the document is open, undo and redo of commands still held in memory run those commands' own <code>undo()</code> and <code>redo()</code>, as today. This keeps the tested behaviour of all 47 commands.</p>
+<p>Undo past the in-memory commands, including every undo after reopening, applies change records. Undo applies the "before" states of the change's objects and moves <code>current_change_id</code> to the parent. Redo applies the "after" states of the newest child on the current branch.</p>
+<p>Applying states goes through one new command, <code>RestoreStatesCommand</code>, so the rule that all mutations go through commands holds. A <code>RestoreStatesCommand</code> used for undo or redo navigation moves the current change and adds no change record. One used for selective undo adds a record of kind <code>selective_undo</code>.</p>
+<p>A test runs every command class, undoes it once by its own <code>undo()</code> and once by its change record, and requires the two resulting documents to serialize identically.</p>
+
+<h3 id="s4-5">The Dependency Rule</h3>
+<p>A later change is a dependent change of an earlier one when both are on the current branch and they share an object: the same object kind and object identifier.</p>
+<p>A layer's list of member items is an exception. Adding a text item to the same layer as an arrow doesn't make the text dependent on the arrow. Layer membership is therefore held in each item's state through its <code>layer_id</code>, plus its position in the layer, and the layer's own state leaves its member list out. When an item's state is restored, the item returns to its recorded layer at its recorded position, or at the nearest valid position if the layer has changed since.</p>
+
+<h2 id="s5">Working Copy Lifecycle</h2>
+
+<h3 id="s5-1">Open</h3>
+<p>Opening a <code>.smk</code> file shows the canvas exactly as fast as today, from <code>items.json</code> and <code>layers.json</code>. Right after, the history database is copied out of the archive to a working copy in a background thread. The working copy goes in <code>~/.local/share/Snapmockit/history/</code> on Linux, or the platform's application data folder elsewhere. Its file name is random. The working copy records the document's path, its document identifier and the process identifier of the app that owns it.</p>
+
+<h3 id="s5-2">Edit</h3>
+<p>Each change adds its change record to the working copy in one transaction (Section 8 sets the time limits). Image tiles are hashed and encoded off the main thread; the change record is committed when its tiles are ready. Editing never waits for history.</p>
+
+<h3 id="s5-3">Save, Autosave and Library Write-Back</h3>
+<p>Every write of a <code>.smk</code> file packs the history: File &gt; Save, Save As, autosave, and library write-back. The sequence is:</p>
+<ol>
+  <li>Wait for pending change records.</li>
+  <li>Set <code>saved_change_id</code> and <code>saved_state_hash</code>.</li>
+  <li>Take a consistent copy of the working copy with SQLite's backup function.</li>
+  <li>Add that copy to the archive uncompressed.</li>
+</ol>
+<p>For explicit saves, Section 2.7's warning runs first.</p>
+
+<h3 id="s5-4">Close</h3>
+<p>Closing a saved document deletes its working copy. Closing with unsaved changes and choosing not to save also deletes it: the file keeps the history it was last saved with, so the history in a file always matches that file's state. A library document's working copy is deleted after its final write-back.</p>
+
+<h3 id="s5-5">Copies and the Document Identifier</h3>
+<p>A copy of a file carries its history and its document identifier. Working copies are named randomly, not by document identifier, so two copies open at once never collide. The two copies' histories grow apart from the moment of the copy. The document identifier is kept for crash recovery's matching and for future features; it isn't used to merge histories.</p>
+
+<h3 id="s5-6">The Saved State Check</h3>
+<p>At save, <code>saved_state_hash</code> records a SHA-256 hash of <code>layers.json</code>, <code>items.json</code>, and the canvas and guide fields of <code>manifest.json</code> as written. At open, the app hashes the same entries. If the hashes differ, the file was changed outside Snapmockit. The history is then kept, but a new base change records the file's actual state, and Undo stops at it. The status bar explains: "This file was changed outside Snapmockit; earlier history can't be undone."</p>
+
+<h2 id="s6">Pruning</h2>
+<p>With the default of Unlimited, nothing is pruned. With a limit set, pruning runs at save when the history database is larger than the limit:</p>
+<ol>
+  <li>Branches off the current branch are deleted first, oldest first.</li>
+  <li>Then the oldest changes on the current branch are deleted, and the base change moves forward to the state after the last deleted change.</li>
+  <li>Unreferenced states and tiles are deleted, and the database is compacted.</li>
+</ol>
+<p>Pruning never deletes the change the document shows, or anything after it.</p>
+
+<h2 id="s7">Privacy</h2>
+<p>Saved history can reveal content the user believed was gone. This is the main risk the feature adds. The rules that answer it:</p>
+<ul>
+  <li>A blur is a live item and hides nothing permanently, today or with history. Flatten All is how a blur is made permanent. History makes a flatten undoable, so every sensitive change is marked, flagged in the history panel, shown in the history indicator, and warned about on explicit save (Section 2.7).</li>
+  <li>Branches are covered: "Remove History Before the Flatten" and Clear History delete abandoned branches too.</li>
+  <li>Deleted history is overwritten and compacted, not merely unlinked (Section 3.3).</li>
+  <li>Exported images (PNG, JPG, SVG, PDF), Export Quick, the clipboard, print, and Snagit files never carry history.</li>
+</ul>
+<p>A file copied with the system file manager or attached to an email directly from disk carries whatever history it was last saved with. The app can't step in there; the history indicator and the save warning are the protection.</p>
+
+<h2 id="s8">Performance Requirements</h2>
+<p>Measured on 11-07-26 on Doug's machine: the 98 library files have a median size of 146 KB and a largest size of 1.98 MB. The limits below are set against those sizes on a solid-state disk.</p>
+<table>
+  <colgroup><col><col class="w-medium"></colgroup>
+  <thead><tr><th>Operation</th><th>Limit</th></tr></thead>
+  <tbody>
+    <tr><td>Recording a change with no pixel data, on the main thread</td><td>5 ms at the 95th percentile</td></tr>
+    <tr><td>Recording a change with pixel data, main-thread share</td><td>10 ms; the rest off the main thread</td></tr>
+    <tr><td>Change record with pixel data committed after the change</td><td>500 ms</td></tr>
+    <tr><td>Extra save time for packing a 50 MB history</td><td>150 ms</td></tr>
+    <tr><td>Time from open until the canvas shows</td><td>No increase over today</td></tr>
+    <tr><td>Undo or redo of one change from a change record, with no pixel data</td><td>50 ms</td></tr>
+    <tr><td>Undo or redo of one change from a change record, with pixel data on a 4K screenshot</td><td>200 ms</td></tr>
+    <tr><td>Selective undo dependency check over 10,000 changes</td><td>50 ms</td></tr>
+  </tbody>
+</table>
+
+<h2 id="s9">Placement in the Code</h2>
+<p>The work adds one new package. Section 10 of the Technical Architecture PRD names it, from that PRD's version 1.81.</p>
+<ul>
+  <li><code>snapmock/history/</code> — new package.
+    <ul>
+      <li><code>store.py</code>: the working copy and the history database.</li>
+      <li><code>records.py</code>: change record and object state data classes.</li>
+      <li><code>tiles.py</code>: image tile splitting, hashing and joining.</li>
+      <li><code>recorder.py</code>: the command stack hook.</li>
+      <li><code>restore.py</code>: <code>RestoreStatesCommand</code> and the dependency rule.</li>
+      <li><code>recovery.py</code>: crash recovery at startup.</li>
+      <li><code>packing.py</code>: reading <code>history/history.db</code> out of the archive and writing it back.</li>
+    </ul>
+  </li>
+  <li><code>snapmock/ui/history_panel.py</code> — new dock panel.</li>
+  <li>Changed:
+    <ul>
+      <li><code>snapmock/core/command_stack.py</code>: <code>touched_objects()</code> and the recorder hook.</li>
+      <li>All 47 command classes under <code>snapmock/commands/</code>: <code>touched_objects()</code>.</li>
+      <li><code>snapmock/io/project_serializer.py</code>: the manifest fields and the history entry.</li>
+      <li><code>snapmock/library/manager.py</code>: write-back packing and Library Export.</li>
+      <li><code>snapmock/main_window.py</code>: the menu items, the warning and the recovery prompt.</li>
+      <li><code>snapmock/ui/status_bar.py</code>: the history indicator.</li>
+      <li><code>snapmock/config/settings.py</code> and <code>snapmock/ui/preferences_dialog.py</code>: the size limit.</li>
+    </ul>
+  </li>
+</ul>
+<p>No new third-party dependency is needed. SQLite is part of the Python standard library.</p>
+
+<h2 id="s10">Acceptance Criteria</h2>
+<ol>
+  <li>Add an arrow, a blur and a text item, save, close, reopen: three presses of Ctrl+Z remove the text, the blur and the arrow in that order, and three presses of Ctrl+Y restore them.</li>
+  <li>The same file copied to another folder and opened there undoes the same three changes.</li>
+  <li>More than 200 changes, saved and reopened, can all be undone back to the base change.</li>
+  <li>The file opens in Snapmockit 1.7.0 with the same canvas, and a save there produces a file without <code>history/history.db</code>.</li>
+  <li>A <code>.smk</code> file saved before this work opens with "History: none" and records from its state at open.</li>
+  <li>For every command class, undo by its own <code>undo()</code> and undo by its change record give identical serialized documents.</li>
+  <li>For every command class, no object outside <code>touched_objects()</code> changes when the command runs.</li>
+  <li>Undo three changes, make a new change, save, reopen: <code>history.db</code> still holds the three undone changes, Redo doesn't reach them, and the history panel doesn't list them.</li>
+  <li>In the history panel, clicking a row takes the document to the state after that change, and adds no change.</li>
+  <li>"Undo This Change" on a change with no dependent changes removes only its effect; Ctrl+Z restores it.</li>
+  <li>On a change with a dependent change, the menu names the count, the confirmation names the changes, and confirming undoes all of them as one change.</li>
+  <li>After a Flatten All, File &gt; Save asks once. "Remove History Before the Flatten" leaves a file in which Undo stops at the flattened state, and in which the pre-flatten pixels can't be found in the raw bytes of <code>history.db</code>.</li>
+  <li>"Don't Ask Again for This File" suppresses the warning on the next save, and a new flatten brings it back.</li>
+  <li>Autosave and library write-back never show the warning.</li>
+  <li>Save As with Include History unchecked writes a file whose history holds only a base change; the open document's history is unchanged.</li>
+  <li>File &gt; Clear History, confirmed and saved, leaves a file whose history holds only a base change, and the old content can't be found in its raw bytes.</li>
+  <li>Killing the app with unsaved changes, then starting it, offers recovery, and Recover restores the unsaved changes with the document marked dirty.</li>
+  <li>Editing a file's <code>items.json</code> by hand and reopening it shows the outside-change message, and Undo stops at the edited state.</li>
+  <li>A blur stroke on one corner of a 4K screenshot adds tiles only for the area it covers.</li>
+  <li>With a size limit set and exceeded, a save prunes branches first, then the oldest changes, and the file ends under the limit.</li>
+  <li>Every limit in Section 8 is met, measured by a benchmark test.</li>
+  <li>Snagit saves, exported images and the clipboard carry no history.</li>
+</ol>
+
+<h2 id="s11">Open Questions</h2>
+<p>Each question carries a draft answer. Doug adopted every draft answer on 11-07-26 by approving this document as written.</p>
+<ol>
+  <li><strong>The Include History checkbox and the native file dialog.</strong> The system's own file dialog can't show an extra checkbox. Qt's own dialog can, but it looks different from every other file dialog in the app. Draft answer: use Qt's own dialog for Save As only.</li>
+  <li><strong>Library files and the flatten warning.</strong> Library files are never saved explicitly, so the warning reaches them only on Save As and Library Export. A library file dragged out of the library folder by the file manager is not warned about. Draft answer: accept this, and rely on the history indicator.</li>
+  <li><strong>Which changes count as sensitive.</strong> Draft list: Flatten All, Merge Down, Merge Visible, Crop to the canvas or a selection, and Delete or Cut on a marquee. Resize Image (downscaling) is left out.</li>
+  <li><strong>The same file open twice.</strong> Draft answer: opening a file that is already open in any Snapmockit window switches to that tab, so two working copies for one file can't exist.</li>
+  <li><strong>Thumbnails for long loaded histories.</strong> A thumbnail for a loaded change requires rebuilding that state off screen. Draft answer: draw on demand for visible rows only, cancel when scrolled away, and cache in the working copy.</li>
+</ol>
+
+<h2 id="s12">Backlog</h2>
+<ul>
+  <li>A branch-browsing view in the history panel (decision on branches, option B).</li>
+  <li>Named versions, using the reserved <code>label</code> field.</li>
+  <li>Revert one item to an earlier state.</li>
+  <li>Replay of the history as an animation, and export as a GIF.</li>
+  <li>Free reordering of changes.</li>
+  <li>Comparing two points in the history.</li>
+</ul>
+
+</div>
+</body>
+</html>
