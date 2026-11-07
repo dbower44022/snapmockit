@@ -17,6 +17,7 @@ from snapmock.config.settings import AppSettings
 from snapmock.core import tool_themes as tool_themes_module
 from snapmock.core.scene import SnapScene
 from snapmock.core.view import SnapView
+from snapmock.history import store as history_store_module
 from snapmock.main_window import MainWindow
 
 
@@ -50,6 +51,15 @@ def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         tool_themes_module, "application_data_directory", lambda: tmp_path / "snapmock-data"
     )
     return library_dir
+
+
+@pytest.fixture(autouse=True)
+def history_data_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Working copies of saved history go to a throwaway folder, never to
+    ``~/.local/share/Snapmockit/history/`` (Saved History PRD 5.1)."""
+    folder = tmp_path / "history-data"
+    monkeypatch.setattr(history_store_module, "history_directory", lambda: folder)
+    return folder
 
 
 @pytest.fixture(autouse=True)

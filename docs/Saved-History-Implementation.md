@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 11-07-26 14:40 · Revision 1.0
+Last Updated: 11-07-26 14:58 · Revision 1.1
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -11,7 +11,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | Step | Scope | Status | Commits |
 |---|---|---|---|
 | 1 | These notes; the starting state verified | Done — **stop** | this commit |
-| 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Not started | |
+| 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Done | this commit |
 | 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Not started | |
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Not started — **stop** | |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Not started — **stop**, display check | |
@@ -65,8 +65,21 @@ Each is decided as the kickoff prompt states it. Each becomes a change log row i
 - **`ResizeImageCommand` already serializes every top-level item before it runs.** Its own undo uses those snapshots.
 - **Blur masks use a `file:` reference in `items.json`** when too large to inline (`BlurItem.mask_side_file`). In an object state, the mask is a tile grid instead (PRD Section 3.5), so the side-file reference never appears in history.
 
+## 4. What step 2 built
+
+- **`snapmock/history/records.py`**: the object kinds (`item`, `layer`, `canvas`, `guides`), object keys, `ObjectChange` (a `None` before means created, a `None` after means removed), `ChangeRecord`, and the canonical JSON and its SHA-256 by which equal states are stored once.
+- **`snapmock/history/tiles.py`**: `split` cuts an image into 256 by 256 pixel tiles row by row, smaller at the edges; `join` rebuilds it in its own pixel format. Tiles are hashed and stored as straight ARGB, which PNG keeps exactly, so a premultiplied blur mask comes back bit for bit.
+- **`snapmock/history/store.py`**: `HistoryStore`, with the five tables of PRD Section 3.3. `secure_delete` is on, every change is one transaction, and change identifiers increase and are never reused (`AUTOINCREMENT`). The working copy runs in SQLite's write-ahead log mode for fast commits; `backup_to` writes the consistent copy with SQLite's backup function and switches the copy to a single file with no log beside it. `collect_garbage` deletes unused states and then unused tiles; `compact` checkpoints the log and runs `VACUUM`. `history_directory()` resolves `~/.local/share/Snapmockit/history/` through `QStandardPaths`. A database with a newer `history_format_version` is refused with `HistoryFormatError`.
+- **`tests/conftest.py`**: the autouse `history_data_directory` fixture points `history_directory()` at a temporary folder for every test.
+- **`tests/test_history/test_store.py`**: 15 tests, including the change record round trip, the base change, tile reuse across two states (an edit in one corner of a 1024 by 768 image adds one tile), and removed content absent from the raw bytes after garbage collection and compaction.
+
+**One departure, for PRD 1.1's change log.** A tile's hash covers its width and height as well as its raw pixels (PRD 3.3 says "SHA-256 of the raw pixels"). Without the size, two edge tiles of different shapes but identical bytes, such as 2 by 4 and 4 by 2, would share a name.
+
+**The suite** at this commit: 2005 passed, 14 skipped, 2 deselected, in 6 minutes 51 seconds. Ruff and mypy strict clean.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.1 | 11-07-26 14:58 | Claude (Claude Code) | Step 2 done: Section 4, the store, its tests, and the tile hash departure. |
 | 1.0 | 11-07-26 14:40 | Claude (Claude Code) | First issue: the phase table, the starting state verified at 76c05f0, the six silences decided, two findings that correct the kickoff's reading, and five findings for the steps ahead. |
