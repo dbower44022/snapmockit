@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 11-07-26 15:09 · Revision 1.2
+Last Updated: 11-07-26 15:25 · Revision 1.3
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -13,7 +13,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 1 | These notes; the starting state verified | Done — **stop** | this commit |
 | 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Done | this commit |
 | 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Done | this commit |
-| 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Not started — **stop** | |
+| 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Not started — **stop**, display check | |
 | 6 | The history panel and selective undo | Not started — **stop**, display check | |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
@@ -91,10 +91,57 @@ Each is decided as the kickoff prompt states it. Each becomes a change log row i
 
 PRD 4.1 has the recorder serialize each declared object before the command runs. Reading the tools shows that this records wrong states. Most tools put the scene back before pushing, as the select tool's drag does (`select_tool.py:1018`). Some do not: the text tool turns auto width off outside any command, and Replace All pushes `TextEditCommand` after the text has already changed. So the recorder keeps its own model of the document, the last recorded state of each object, and a change's before state is that model's entry: the state the previous change left. That is exactly what undo by change record must restore. The after states are read from the scene after the command runs. The cost: the recorder holds one state per object in memory, with images as tile references, not pixels. Only one option works, so this is decided, not surfaced, and becomes a change log row in PRD 1.1.
 
+## 6. What step 4 built
+
+- **`CommandStack` tells a recorder** (`set_recorder`, the `StackRecorder` protocol) before each run, after each push or merge, and after each undo and redo of an in-memory command.
+- **`Recorder`** (`snapmock/history/recorder.py`) belongs to one open document. It numbers changes itself, keeps the current change, and holds the model of notes 5.1: the last recorded state of each object. A push records one change whose parent is the current change; a merged command updates the open record, keeping its before states and rewriting its after states (PRD 4.2); a `MacroCommand` is one change touching the union of its parts. An in-memory undo or redo moves the current change and drops the touched objects from the model, so the next change reads their states from the database, which holds them exactly. A change after an undo starts a branch; the undone records stay.
+- **One background thread** (`WORKER`), shared by every document, runs the history jobs in order: it cuts images into tiles, hashes and stores them, and writes each change record in one transaction. The main thread only reads states. Items gain `history_state()`: `serialize()` with the pixmap or mask object itself in place of a PNG, so recording never encodes a PNG (`RasterRegionItem`, `BlurItem`, `GroupItem`). An image cache keyed by Qt's cache key cuts and hashes each distinct image once.
+- **The base change** records every object's state when a document is created, opened from a file without history, or opened from an image or a `.snagx` file (PRD 4.3).
+- **`snapmock/history/packing.py`**: the `history/history.db` entry, read out and written back uncompressed; `file_state_hash`, the saved state hash of PRD 5.6 over `layers.json`, `items.json` and the manifest's canvas and guide fields as written.
+- **`save_project(..., history=)`** writes `document_id` and `history_format_version` into the manifest, asks the history for a consistent copy marked as saved now, adds it uncompressed, and, once the archive is renamed into place, records the saved change, the saved state hash and the path. Every write of a document's `.smk` file passes its history: File > Save and Save As (`_save_to`), autosave, and library write-back. Save As on a library file writes a copy (`_save_copy_to`) through `Recorder.for_copy()`: the copy carries the history, and the document's own saved point and path stay. `update_library_metadata` now keeps each entry's own compression.
+- **The working copy lifecycle** (PRD 5): `Document` starts its history when created and deletes the working copy in `dispose()`. A document opened from a `.smk` file with history has its database copied out on the background thread; the first edit waits for that copy if it is still running. The saved state check runs on the copy: a mismatch records a new base change and shows "This file was changed outside Snapmockit; earlier history can't be undone." in the status bar. A clean exit closes every document's history, so no working copy is left for crash recovery to find.
+- **Tests**: `tests/test_history/test_recording.py`, 22 tests, including every compatibility case of PRD 3.6 and acceptance criteria 2 (a copy carries its history) and 18 (the outside change).
+
+### 6.1 Silences decided in step 4
+
+| Silence | Decision |
+|---|---|
+| The base change's description | "Start of history", as the history panel will show it. |
+| A declared object the command did not change | Left out of the record, so it cannot make later changes dependent (PRD 4.5). A command that changed nothing is still recorded, with no objects, so the undo stack and the records stay in step. |
+| Who numbers changes | The recorder, from the largest id ever used plus one, so the main thread knows a change's id at once; `AUTOINCREMENT` still keeps ids from being reused. |
+| A file whose history can't be read | Opens with a fresh history from its state, as a file without history does. The fault goes to the log. |
+| A history from a newer format | Opens with a fresh history and the status bar message "This file's history was saved by a newer Snapmockit. It is kept in the file unless you save, and can't be used here." The file is untouched until saved. |
+
+### 6.2 The stop: one saved file
+
+A 1920 by 1080 screenshot with an arrow, a blur and a text item, saved, then reopened and edited once more (scratch script, offscreen):
+
+```
+manifest.json                  268 bytes  deflated
+layers.json                    399 bytes  deflated
+items.json                   15612 bytes  deflated
+thumbnails/thumb.png           988 bytes  deflated
+history/history.db           61440 bytes  stored
+document_id 6a29ebf34a1a4df6bdab4379af713952 history_format_version 1
+reopened at change 4 notice: ''
+  change 1: Start of history   kind=base objects=4
+  change 2: Add ArrowItem      kind=edit objects=1
+  change 3: Add BlurItem       kind=edit objects=1
+  change 4: Add TextItem       kind=edit objects=1
+  new change 5: Change opacity_pct parent=4
+tiles stored: 4  states stored: 7
+working copies left: []
+```
+
+The screenshot is one colour, so its 32 tiles are four distinct tiles: a full one, a right edge, a bottom edge and the corner.
+
+**The suite** at this commit: 2079 passed, 14 skipped, 2 deselected, in 7 minutes 15 seconds. Ruff and mypy strict clean.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.3 | 11-07-26 15:25 | Claude (Claude Code) | Step 4 done: Section 6, recording, packing and the working copy, five silences decided, and the stop's sample file. |
 | 1.2 | 11-07-26 15:09 | Claude (Claude Code) | Step 3 done: Section 5, every command's declaration and its test, and the source of before states decided for step 4. |
 | 1.1 | 11-07-26 14:58 | Claude (Claude Code) | Step 2 done: Section 4, the store, its tests, and the tile hash departure. |
 | 1.0 | 11-07-26 14:40 | Claude (Claude Code) | First issue: the phase table, the starting state verified at 76c05f0, the six silences decided, two findings that correct the kickoff's reading, and five findings for the steps ahead. |

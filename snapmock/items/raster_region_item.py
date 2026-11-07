@@ -66,7 +66,12 @@ class RasterRegionItem(SnapGraphicsItem):
         return encoded
 
     def serialize(self) -> dict[str, Any]:
-        image_b64 = self._encoded_png()
+        return self._entry(self._encoded_png())
+
+    def history_state(self) -> dict[str, Any]:
+        return self._entry(self._pixmap)
+
+    def _entry(self, image_data: Any) -> dict[str, Any]:
         return {
             "type": "RasterRegionItem",
             "item_id": self.item_id,
@@ -75,7 +80,7 @@ class RasterRegionItem(SnapGraphicsItem):
             "transform": self._transform_entry(),
             "width": self._pixmap.width(),
             "height": self._pixmap.height(),
-            "image_data": image_b64,
+            "image_data": image_data,
             "flip_horizontal": self._flip_horizontal,
             "flip_vertical": self._flip_vertical,
             **self._item_entry(),

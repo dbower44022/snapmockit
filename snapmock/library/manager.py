@@ -304,6 +304,7 @@ class LibraryManager(QObject):
                 doc.file_path,
                 doc.library_metadata,
                 capture_metadata=doc.capture_metadata,
+                history=doc.history,
             )
         except OSError:
             return False

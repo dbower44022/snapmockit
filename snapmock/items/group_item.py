@@ -195,6 +195,12 @@ class GroupItem(SnapGraphicsItem):
     # --- serialization ---
 
     def serialize(self) -> dict[str, Any]:
+        return self._entry([member.serialize() for member in self.members])
+
+    def history_state(self) -> dict[str, Any]:
+        return self._entry([member.history_state() for member in self.members])
+
+    def _entry(self, members: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             "type": "GroupItem",
             "item_id": self.item_id,
@@ -206,7 +212,7 @@ class GroupItem(SnapGraphicsItem):
             "flip_horizontal": self._flip_horizontal,
             "flip_vertical": self._flip_vertical,
             **self._item_entry(),
-            "members": [member.serialize() for member in self.members],
+            "members": members,
         }
 
     @classmethod

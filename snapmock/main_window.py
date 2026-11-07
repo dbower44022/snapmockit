@@ -2183,6 +2183,10 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         self._add_document(doc)
+        # The outside-change and newer-format messages of Saved History PRD 3.6 and 5.6
+        doc.history.notice.connect(self._status_bar.set_hint)
+        if doc.history.last_notice:
+            self._status_bar.set_hint(doc.history.last_notice)
         if is_library:
             self._library.attach_document(doc)
         else:
@@ -2231,7 +2235,8 @@ class MainWindow(QMainWindow):
             if path.suffix.lower() == SNAGIT_EXTENSION:
                 save_snagx(self._scene, path)
             else:
-                save_project(self._scene, path)
+                # A copy carries the history; this document's own saved point stays
+                save_project(self._scene, path, history=self._active_document.history.for_copy())
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Save Error", f"Could not save copy:\n{e}")
             return
@@ -2249,7 +2254,7 @@ class MainWindow(QMainWindow):
                         "Some items could not be saved:\n\n" + "\n".join(warnings),
                     )
             else:
-                save_project(self._scene, path)
+                save_project(self._scene, path, history=self._active_document.history)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Save Error", f"Could not save project:\n{e}")
             return
@@ -4503,7 +4508,7 @@ class MainWindow(QMainWindow):
             if doc.file_path.suffix.lower() != PROJECT_EXTENSION:
                 continue
             try:
-                save_project(doc.scene, doc.file_path)
+                save_project(doc.scene, doc.file_path, history=doc.history)
             except Exception:  # noqa: BLE001
                 pass  # Silent failure for autosave
 
@@ -4890,6 +4895,9 @@ class MainWindow(QMainWindow):
                         event.ignore()
                     return
         self._library.flush()
+        # A clean exit leaves no working copy behind for crash recovery to find (PRD 5.4)
+        for doc in self._documents.documents:
+            doc.history.close()
         self._library.purge_session_trash()
         self._save_session()
         self._save_window_state()

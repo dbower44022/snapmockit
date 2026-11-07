@@ -282,6 +282,12 @@ class SnapGraphicsItem(QGraphicsObject):
     def deserialize(cls, data: dict[str, Any]) -> SnapGraphicsItem:
         """Reconstruct an item from serialized data."""
 
+    def history_state(self) -> dict[str, Any]:
+        """The item as saved history records it (Saved History PRD 3.4): :meth:`serialize`,
+        except that a field holding pixels holds the ``QPixmap`` or ``QImage`` itself, which
+        the recorder turns into image tiles. No PNG is encoded."""
+        return self.serialize()
+
     def _transform_entry(self) -> list[float]:
         """The ``transform`` entry every item's serialized form carries: the Qt transform
         the handles set on a resize, rotation, or skew (Technical Architecture PRD 6.1)."""

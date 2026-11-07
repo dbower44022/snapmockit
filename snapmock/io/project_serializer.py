@@ -20,6 +20,8 @@ from snapmock.config.constants import (
 from snapmock.core.guides import Guide
 from snapmock.core.layer import Layer, normalize_blend_mode, normalize_layer_type
 from snapmock.core.scene import SnapScene
+from snapmock.history.packing import HistorySource, file_state_hash, write_history
+from snapmock.history.store import HISTORY_FORMAT_VERSION
 from snapmock.items.arc_item import ArcItem
 from snapmock.items.arrow_item import ArrowItem
 from snapmock.items.base_item import SnapGraphicsItem
@@ -130,13 +132,16 @@ def save_project(
     *,
     write_thumbnail: bool = True,
     capture_metadata: dict[str, Any] | None = None,
+    history: HistorySource | None = None,
 ) -> None:
     """Save the scene to a .smk ZIP archive.
 
     *library_metadata* (display_name, captured_at, source) is stored in
     manifest.json when given, and so is *capture_metadata* (Screen Capture
     PRD 12.1).  A flattened preview is written to ``thumbnails/thumb.png``
-    unless *write_thumbnail* is False.
+    unless *write_thumbnail* is False. With *history*, the document's saved history
+    is packed into the archive as ``history/history.db``, uncompressed, and the manifest
+    carries ``document_id`` and ``history_format_version`` (Saved History PRD 3).
     """
     manifest: dict[str, Any] = {
         "format_version": PROJECT_FORMAT_VERSION,
@@ -173,18 +178,38 @@ def save_project(
 
     thumb_png = _encode_png(render_thumbnail(scene)) if write_thumbnail else b""
 
+    layers_text = json.dumps(layers_data, indent=2)
+    items_text = json.dumps(items_data, indent=2)
+    state_hash = ""
+    packed: Path | None = None
+    if history is not None:
+        manifest["document_id"] = history.document_id
+        manifest["history_format_version"] = HISTORY_FORMAT_VERSION
+        state_hash = file_state_hash(
+            layers_text, items_text, manifest["canvas"], manifest.get("guides")
+        )
+        packed = history.pack(state_hash)
+
     # Write to a sibling temp file then replace, so a crash mid-write never
     # leaves a truncated archive behind (important for continuous write-back).
     tmp_path = path.with_name(path.name + ".tmp")
-    with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("manifest.json", json.dumps(manifest, indent=2))
-        zf.writestr("layers.json", json.dumps(layers_data, indent=2))
-        zf.writestr("items.json", json.dumps(items_data, indent=2))
-        for name, blob in side_files.items():
-            zf.writestr(name, blob)
-        if thumb_png:
-            zf.writestr(THUMBNAIL_ENTRY, thumb_png)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+            zf.writestr("layers.json", layers_text)
+            zf.writestr("items.json", items_text)
+            for name, blob in side_files.items():
+                zf.writestr(name, blob)
+            if thumb_png:
+                zf.writestr(THUMBNAIL_ENTRY, thumb_png)
+            if packed is not None:
+                write_history(zf, packed)
+    finally:
+        if packed is not None:
+            packed.unlink(missing_ok=True)
     tmp_path.replace(path)
+    if history is not None:
+        history.saved(state_hash, path)
 
 
 def read_manifest(path: Path) -> dict[str, Any]:
@@ -215,7 +240,8 @@ def read_capture_metadata(path: Path) -> dict[str, Any] | None:
 def update_library_metadata(path: Path, **fields: Any) -> None:
     """Merge *fields* into the ``library_metadata`` block of an existing .smk.
 
-    Every other archive entry is copied through unchanged.
+    Every other archive entry is copied through unchanged, with its own compression, so
+    ``history/history.db`` stays uncompressed (Saved History PRD 3.6).
     """
     tmp_path = path.with_name(path.name + ".tmp")
     with (
@@ -234,7 +260,7 @@ def update_library_metadata(path: Path, **fields: Any) -> None:
                 meta.update(fields)
                 manifest["library_metadata"] = meta
                 data = json.dumps(manifest, indent=2).encode("utf-8")
-            dst.writestr(info.filename, data)
+            dst.writestr(info, data)
     tmp_path.replace(path)
 
 

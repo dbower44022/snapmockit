@@ -226,14 +226,19 @@ class HistoryStore:
         undoes: Iterable[int] = (),
         created_at: str | None = None,
         app_version: str = APP_VERSION,
+        change_id: int | None = None,
     ) -> int:
-        """Write one change record and its objects in one transaction; gives its id."""
+        """Write one change record and its objects in one transaction; gives its id.
+
+        *change_id* is given by a recorder that numbers changes itself; it must be larger
+        than every id already used."""
         undone = list(undoes)
         with self._lock, self._conn:
             cursor = self._conn.execute(
-                "INSERT INTO changes(parent_id, created_at, description, kind, undoes, "
-                "sensitive, label, app_version) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
+                "INSERT INTO changes(change_id, parent_id, created_at, description, kind, "
+                "undoes, sensitive, label, app_version) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                 (
+                    change_id,
                     parent_id,
                     created_at or now_iso(),
                     description,
@@ -243,7 +248,7 @@ class HistoryStore:
                     app_version,
                 ),
             )
-            change_id = int(cursor.lastrowid or 0)
+            change_id = int(cursor.lastrowid or 0) if change_id is None else change_id
             for obj in objects:
                 self._insert_object(change_id, obj)
         return change_id
@@ -336,6 +341,41 @@ class HistoryStore:
                 (change_id,),
             ).fetchall()
         return [int(r[0]) for r in reversed(rows)]
+
+    def max_change_id(self) -> int:
+        """The largest change id ever used, removed ones included (``AUTOINCREMENT``)."""
+        with self._lock:
+            used = self._scalar("SELECT seq FROM sqlite_sequence WHERE name = 'changes'")
+            present = self._scalar("SELECT MAX(change_id) FROM changes")
+        return max(int(used or 0), int(present or 0))
+
+    def latest_state(
+        self, kind: ObjectKind, object_id: str, change_id: int | None
+    ) -> tuple[bool, State | None]:
+        """The state of one object after the last change that touched it on the line from
+        the base change to *change_id*.
+
+        Gives ``(False, None)`` when no change on the line touched the object, and
+        ``(True, None)`` when the last one removed it."""
+        if change_id is None:
+            return False, None
+        with self._lock:
+            row = self._conn.execute(
+                "WITH RECURSIVE line(id, parent, depth) AS ("
+                " SELECT change_id, parent_id, 0 FROM changes WHERE change_id = ?"
+                " UNION ALL"
+                " SELECT c.change_id, c.parent_id, line.depth + 1 FROM changes c"
+                " JOIN line ON c.change_id = line.parent)"
+                " SELECT s.json FROM line"
+                " JOIN change_objects co ON co.change_id = line.id"
+                " LEFT JOIN states s ON s.state_id = co.after_state"
+                " WHERE co.object_kind = ? AND co.object_id = ?"
+                " ORDER BY line.depth LIMIT 1",
+                (change_id, kind, object_id),
+            ).fetchone()
+        if row is None:
+            return False, None
+        return True, None if row[0] is None else json.loads(row[0])
 
     def change_count(self) -> int:
         with self._lock:

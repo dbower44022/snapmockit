@@ -611,6 +611,12 @@ class BlurItem(SnapGraphicsItem):
             self._changed()
 
     def serialize(self) -> dict[str, Any]:
+        return self._entry(encode_mask_field(self._alpha_mask, self.item_id)[0])
+
+    def history_state(self) -> dict[str, Any]:
+        return self._entry(self._alpha_mask)
+
+    def _entry(self, mask_data: Any) -> dict[str, Any]:
         return {
             "type": "BlurItem",
             "item_id": self.item_id,
@@ -626,7 +632,7 @@ class BlurItem(SnapGraphicsItem):
             "corner_radius": self._corner_radius,
             "feather": self._feather,
             "invert_mask": self._invert_mask,
-            "alpha_mask_data": encode_mask_field(self._alpha_mask, self.item_id)[0],
+            "alpha_mask_data": mask_data,
             "source_mode": self._source_mode.value,
             "source_layer_id": self._source_layer_id,
             "opacity": self.opacity(),

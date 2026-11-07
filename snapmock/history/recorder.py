@@ -1,41 +1,100 @@
 """The command stack hook that writes one change record per change (Saved History PRD 4).
 
-This module also reads object states out of a scene. An object state is the form a file
-uses (PRD 3.4): an item's ``serialize()``, a layer's ``layers.json`` entry, the manifest's
-canvas block with the active layer, and the guide list.
+Object states. An object state is the form a file uses (PRD 3.4): an item's serialized form,
+a layer's ``layers.json`` entry, the manifest's canvas block with the active layer, and the
+guide list. Layer membership lives in each item's state, as its ``layer_id`` and its place in
+the layer (``layer_index``); a layer's state leaves its member list out and records its own
+place in the stack (``stack_index``) instead (PRD 4.5). Places are recorded so a restore can
+put an object back where it was, but a change that only shifts a neighbour's place does not
+change that neighbour: :func:`comparable` leaves them out.
 
-Layer membership lives in each item's state, as its ``layer_id`` and its position in the
-layer (``layer_index``); a layer's state leaves its member list out and records its own
-position in the stack (``stack_index``) instead (PRD 4.5). Positions are recorded so a
-restore can put an object back where it was, but a change that only shifts a neighbour's
-position does not change that neighbour: :func:`comparable` leaves positions out.
+Recording. A :class:`Recorder` belongs to one open document. It keeps a model of the
+document as history knows it: the last recorded state of each object. A change's before
+states come from that model, which is the state the previous change left; its after states
+are read from the scene once the command has run (implementation notes 5.1). An object the
+model does not hold is looked up in the database. The main thread only reads states; one
+background thread cuts images into tiles, hashes them, and writes each change record in its
+own transaction, in order (PRD 5.2). Editing never waits for history.
 """
 
 from __future__ import annotations
 
+import logging
+import os
+import queue
+import threading
+import uuid
+import weakref
+import zipfile
+from collections import OrderedDict
+from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QImage, QPixmap
+
+from snapmock.history import store as store_module
+from snapmock.history.packing import archive_state_hash, extract_history, has_history
 from snapmock.history.records import (
     CANVAS_KEY,
     GUIDES_KEY,
+    ObjectChange,
     ObjectKey,
     State,
+    canonical_json,
     item_key,
     layer_key,
+    unique,
 )
+from snapmock.history.store import (
+    HISTORY_FORMAT_VERSION,
+    META_CURRENT_CHANGE,
+    META_DOCUMENT_ID,
+    META_DOCUMENT_PATH,
+    META_OWNER_PID,
+    META_SAVED_CHANGE,
+    META_SAVED_STATE_HASH,
+    HistoryStore,
+    new_document_id,
+)
+from snapmock.history.tiles import split
 
 if TYPE_CHECKING:
+    from snapmock.core.command_stack import BaseCommand
     from snapmock.core.layer import Layer
     from snapmock.core.scene import SnapScene
     from snapmock.items.base_item import SnapGraphicsItem
 
+log = logging.getLogger(__name__)
+
 POSITION_FIELDS = ("layer_index", "stack_index")
 """The fields that record where an object sits among its neighbours."""
 
+BASE_DESCRIPTION = "Start of history"
+"""The base change's description, as the history panel shows it."""
 
-def item_state(scene: SnapScene, item: SnapGraphicsItem) -> State:
-    """A top-level item's state: its serialized form plus its place in its layer."""
-    state = item.serialize()
+OUTSIDE_CHANGE_NOTICE = (
+    "This file was changed outside Snapmockit; earlier history can't be undone."
+)
+NEWER_FORMAT_NOTICE = (
+    "This file's history was saved by a newer Snapmockit. It is kept in the file unless you "
+    "save, and can't be used here."
+)
+
+PACK_SUFFIX = ".pack"
+
+
+# ---- object states -------------------------------------------------------------------
+
+
+def item_state(
+    scene: SnapScene, item: SnapGraphicsItem, images: ImageCache | None = None
+) -> State:
+    """A top-level item's state: its serialized form plus its place in its layer.
+
+    With *images*, pixel fields hold :class:`ImageRef` objects in place of a PNG."""
+    state = item.serialize() if images is None else images.convert(item.history_state())
     layer = scene.layer_manager.layer_by_id(item.layer_id)
     ids = layer.item_ids if layer is not None else []
     state["layer_index"] = ids.index(item.item_id) if item.item_id in ids else -1
@@ -68,11 +127,15 @@ def top_level_items(scene: SnapScene) -> dict[str, SnapGraphicsItem]:
     return {item.item_id: item for item in scene.annotation_items()}
 
 
-def capture(scene: SnapScene, key: ObjectKey, items: dict[str, Any] | None = None) -> State | None:
+def capture(
+    scene: SnapScene,
+    key: ObjectKey,
+    items: dict[str, SnapGraphicsItem] | None = None,
+    images: ImageCache | None = None,
+) -> State | None:
     """The state of the object *key* names, or None when the document has no such object.
 
-    *items* is :func:`top_level_items`, passed when many objects are captured at once.
-    """
+    *items* is :func:`top_level_items`, passed when many objects are captured at once."""
     kind, object_id = key
     if kind == "canvas":
         return canvas_state(scene)
@@ -82,7 +145,7 @@ def capture(scene: SnapScene, key: ObjectKey, items: dict[str, Any] | None = Non
         layer = scene.layer_manager.layer_by_id(object_id)
         return None if layer is None else layer_state(scene, layer)
     found = (items if items is not None else top_level_items(scene)).get(object_id)
-    return None if found is None else item_state(scene, found)
+    return None if found is None else item_state(scene, found, images)
 
 
 def document_keys(scene: SnapScene) -> list[ObjectKey]:
@@ -94,12 +157,12 @@ def document_keys(scene: SnapScene) -> list[ObjectKey]:
     return keys
 
 
-def snapshot(scene: SnapScene) -> dict[ObjectKey, State]:
+def snapshot(scene: SnapScene, images: ImageCache | None = None) -> dict[ObjectKey, State]:
     """The state of every object of the document."""
     items = top_level_items(scene)
     states: dict[ObjectKey, State] = {}
     for key in document_keys(scene):
-        state = capture(scene, key, items)
+        state = capture(scene, key, items, images)
         if state is not None:
             states[key] = state
     return states
@@ -110,3 +173,574 @@ def comparable(state: State | None) -> State | None:
     if state is None:
         return None
     return {k: v for k, v in state.items() if k not in POSITION_FIELDS}
+
+
+def is_sensitive(command: BaseCommand) -> bool:
+    """A change that destroys pixels or bakes live items into pixels (PRD 1.5, 11 question
+    3): Flatten All, Merge Down, Merge Visible, a crop, and Delete or Cut on a marquee."""
+    from snapmock.commands.macro_command import MacroCommand
+    from snapmock.commands.merge_commands import MergeLayersCommand
+    from snapmock.commands.raster_commands import CropCanvasCommand, RasterCutCommand
+
+    if isinstance(command, MergeLayersCommand | CropCanvasCommand | RasterCutCommand):
+        return True
+    if isinstance(command, MacroCommand):
+        return any(is_sensitive(part) for part in command._commands)  # noqa: SLF001
+    return False
+
+
+# ---- images ----------------------------------------------------------------------------
+
+
+class ImageRef:
+    """An image inside a state on its way to the tiles table. The main thread hands over
+    the pixels; the worker cuts, hashes, and stores them once, then keeps only the grid."""
+
+    __slots__ = ("_grid", "_image")
+
+    def __init__(self, image: QImage) -> None:
+        self._image: QImage | None = image
+        self._grid: dict[str, Any] | None = None
+
+    def resolve(self, store: HistoryStore) -> dict[str, Any]:
+        """The tile grid, storing the tiles the first time. Worker thread only."""
+        if self._grid is None:
+            image = self._image if self._image is not None else QImage()
+            grid, tiles = split(image)
+            store.put_tiles(tiles)
+            self._grid = grid.to_json()
+            self._image = None
+        return self._grid
+
+
+class ImageCache:
+    """One :class:`ImageRef` per distinct pixmap or image, by Qt's cache key, so an image
+    that did not change is never cut and hashed again."""
+
+    LIMIT = 256
+
+    def __init__(self) -> None:
+        self._refs: OrderedDict[tuple[str, int], ImageRef] = OrderedDict()
+
+    def ref(self, value: QPixmap | QImage) -> ImageRef:
+        tag = "p" if isinstance(value, QPixmap) else "i"
+        key = (tag, int(value.cacheKey()))
+        found = self._refs.get(key)
+        if found is None:
+            image = value.toImage() if isinstance(value, QPixmap) else QImage(value)
+            found = ImageRef(image)
+            self._refs[key] = found
+            if len(self._refs) > self.LIMIT:
+                self._refs.popitem(last=False)
+        else:
+            self._refs.move_to_end(key)
+        return found
+
+    def convert(self, value: Any) -> Any:
+        """*value* with every non-null pixmap or image replaced by its :class:`ImageRef`; a
+        null one becomes None."""
+        if isinstance(value, QPixmap | QImage):
+            return None if value.isNull() else self.ref(value)
+        if isinstance(value, dict):
+            return {k: self.convert(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.convert(v) for v in value]
+        return value
+
+
+def encode(value: Any, store: HistoryStore) -> Any:
+    """*value* as JSON can hold it: every :class:`ImageRef` becomes its tile grid."""
+    if isinstance(value, ImageRef):
+        return value.resolve(store)
+    if isinstance(value, dict):
+        return {k: encode(v, store) for k, v in value.items()}
+    if isinstance(value, list):
+        return [encode(v, store) for v in value]
+    return value
+
+
+# ---- the worker ------------------------------------------------------------------------
+
+
+class _Worker:
+    """One background thread, shared by every recorder, that runs jobs in order."""
+
+    def __init__(self) -> None:
+        self._jobs: queue.Queue[Callable[[], None]] = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
+
+    def submit(self, job: Callable[[], None]) -> None:
+        with self._start_lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(
+                    target=self._run, name="snapmock-history", daemon=True
+                )
+                self._thread.start()
+        self._jobs.put(job)
+
+    def wait(self) -> None:
+        """Block until every job submitted so far has run."""
+        done = threading.Event()
+        self.submit(done.set)
+        done.wait()
+
+    def _run(self) -> None:
+        while True:
+            job = self._jobs.get()
+            try:
+                job()
+            except Exception:  # noqa: BLE001
+                log.exception("saved history job failed")
+
+
+WORKER = _Worker()
+
+
+def wait_for_history() -> None:
+    """Block until every history job submitted so far has run (tests, packing)."""
+    WORKER.wait()
+
+
+# ---- the recorder ----------------------------------------------------------------------
+
+
+class _Lazy:
+    """Marks a before state the model does not hold: the worker reads it from the database."""
+
+
+LAZY = _Lazy()
+
+
+class Recorder(QObject):
+    """The saved history of one open document: its working copy and its change records.
+
+    Signals
+    -------
+    notice(str)
+        A message for the status bar, such as the outside-change message of PRD 5.6.
+    """
+
+    notice = pyqtSignal(str)
+    _loaded = pyqtSignal()
+
+    def __init__(self, scene: SnapScene) -> None:
+        super().__init__()
+        self._scene = scene
+        self._store: HistoryStore | None = None
+        self._images = ImageCache()
+        self._model: dict[ObjectKey, Any] = {}
+        self._current: int | None = None
+        self._next_id = 1
+        self._ids: weakref.WeakKeyDictionary[BaseCommand, int] = weakref.WeakKeyDictionary()
+        self._keys: dict[int, list[ObjectKey]] = {}
+        self._parents: dict[int, int | None] = {}
+        self._pending_keys: list[ObjectKey] = []
+        self._document_id = ""
+        self._ready = threading.Event()
+        self._load_result: dict[str, Any] | None = None
+        self._load_finished = False
+        self._closed = False
+        self.last_notice = ""
+        self._loaded.connect(self._finish_load)
+
+    # ---- starting ----
+
+    @classmethod
+    def for_new_document(
+        cls, scene: SnapScene, document_id: str | None = None, document_path: Path | None = None
+    ) -> Recorder:
+        """A history that starts now, from the scene as it stands (PRD 4.3)."""
+        recorder = cls(scene)
+        recorder._start_fresh(document_id or new_document_id(), document_path)
+        recorder._attach()
+        return recorder
+
+    @classmethod
+    def for_file(cls, scene: SnapScene, path: Path) -> Recorder:
+        """The history of a document just opened from *path* (PRD 3.6, 5.1, 5.6).
+
+        A ``.smk`` file that carries history continues it; any other file starts one."""
+        if path.suffix.lower() != ".smk":
+            return cls.for_new_document(scene, document_path=path)
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                import json
+
+                manifest = json.loads(zf.read("manifest.json"))
+                carried = has_history(zf)
+                file_hash = archive_state_hash(zf) if carried else ""
+        except (OSError, zipfile.BadZipFile, KeyError, ValueError):
+            return cls.for_new_document(scene, document_path=path)
+        if not isinstance(manifest, dict):
+            manifest = {}
+        raw_id = manifest.get("document_id")
+        document_id = raw_id if isinstance(raw_id, str) and len(raw_id) == 32 else None
+        version = manifest.get("history_format_version", HISTORY_FORMAT_VERSION)
+        if not carried:
+            return cls.for_new_document(scene, document_id, path)
+        if not isinstance(version, int) or version > HISTORY_FORMAT_VERSION:
+            recorder = cls.for_new_document(scene, document_id, path)
+            recorder._announce(NEWER_FORMAT_NOTICE)
+            return recorder
+        recorder = cls(scene)
+        recorder._document_id = document_id or ""
+        recorder._start_from_file(path, file_hash)
+        recorder._attach()
+        return recorder
+
+    def _attach(self) -> None:
+        self._scene.command_stack.set_recorder(self)
+
+    def _start_fresh(self, document_id: str, document_path: Path | None) -> None:
+        self._document_id = document_id
+        directory = store_module.history_directory()
+
+        def create() -> None:
+            self._store = HistoryStore.create_working_copy(document_id, directory)
+            if document_path is not None:
+                self._store.set_meta(META_DOCUMENT_PATH, str(document_path))
+
+        WORKER.submit(create)
+        self._load_finished = True
+        self._record_base(parent=None)
+        WORKER.submit(self._ready.set)
+
+    def _start_from_file(self, path: Path, file_hash: str) -> None:
+        directory = store_module.history_directory()
+
+        def load() -> None:
+            result: dict[str, Any] = {}
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+                target = directory / f"{uuid.uuid4().hex}{store_module.WORKING_COPY_SUFFIX}"
+                extract_history(path, target)
+                store = HistoryStore(target)
+                store.set_meta(META_OWNER_PID, str(os.getpid()))
+                store.set_meta(META_DOCUMENT_PATH, str(path))
+                if not store.document_id:
+                    store.set_meta(META_DOCUMENT_ID, self._document_id or new_document_id())
+                self._store = store
+                result["document_id"] = store.document_id
+                result["next_id"] = store.max_change_id() + 1
+                saved = store.get_meta_int(META_SAVED_CHANGE)
+                matches = saved is not None and store.get_meta(META_SAVED_STATE_HASH) == file_hash
+                result["saved"] = saved if matches else None
+                result["parents"] = self._line_parents(store, saved) if matches else {}
+            except Exception:  # noqa: BLE001
+                log.exception("could not read the history of %s", path)
+                result = {"failed": True}
+            self._load_result = result
+            self._ready.set()
+            self._loaded.emit()
+
+        WORKER.submit(load)
+
+    @staticmethod
+    def _line_parents(store: HistoryStore, change_id: int | None) -> dict[int, int | None]:
+        if change_id is None:
+            return {}
+        line = store.ancestry(change_id)
+        return {cid: (line[n - 1] if n else None) for n, cid in enumerate(line)}
+
+    def _finish_load(self) -> None:
+        """Main thread: take what the worker read from the file (PRD 5.6)."""
+        if self._load_finished or self._load_result is None:
+            return
+        self._load_finished = True
+        result = self._load_result
+        if result.get("failed"):
+            # The file's history can't be read: start one from the document as it is
+            self._start_fresh(self._document_id or new_document_id(), None)
+            return
+        self._document_id = str(result["document_id"])
+        self._next_id = int(result["next_id"])
+        self._parents.update(result["parents"])
+        saved = result["saved"]
+        if saved is None:
+            # Changed outside Snapmockit, or never saved here: a new base change records
+            # the file's actual state and Undo stops at it
+            self._record_base(parent=None)
+            self._announce(OUTSIDE_CHANGE_NOTICE)
+        else:
+            self._current = int(saved)
+            self._write_current()
+
+    def ensure_loaded(self) -> None:
+        """Wait for the file's history to be read, then take it (main thread)."""
+        if not self._load_finished:
+            self._ready.wait()
+            self._finish_load()
+
+    def _announce(self, text: str) -> None:
+        self.last_notice = text
+        self.notice.emit(text)
+
+    # ---- facts ----
+
+    @property
+    def document_id(self) -> str:
+        self.ensure_loaded()
+        return self._document_id
+
+    @property
+    def current_change_id(self) -> int | None:
+        self.ensure_loaded()
+        return self._current
+
+    @property
+    def store(self) -> HistoryStore | None:
+        """The working copy, once the worker has opened it. Wait with :meth:`flush` first."""
+        return self._store
+
+    def flush(self) -> None:
+        """Wait until every change record so far is written."""
+        self.ensure_loaded()
+        WORKER.wait()
+
+    # ---- recording ----
+
+    def _capture_after(self, keys: list[ObjectKey]) -> dict[ObjectKey, Any]:
+        items = top_level_items(self._scene)
+        return {k: capture(self._scene, k, items, self._images) for k in keys}
+
+    def _record_base(self, parent: int | None) -> int:
+        """Record the state of every object as a base change (PRD 4.3)."""
+        keys = document_keys(self._scene)
+        after = self._capture_after(keys)
+        self._model = dict(after)
+        change_id = self._next_id
+        self._next_id += 1
+        self._current = change_id
+        self._parents[change_id] = parent
+        self._keys[change_id] = keys
+
+        def write() -> None:
+            store = self._require_store()
+            objects = [
+                ObjectChange(kind, object_id, None, encode(after[(kind, object_id)], store))
+                for kind, object_id in keys
+                if after[(kind, object_id)] is not None
+            ]
+            store.add_change(parent, BASE_DESCRIPTION, "base", objects, change_id=change_id)
+            store.set_meta(META_CURRENT_CHANGE, str(change_id))
+
+        WORKER.submit(write)
+        return change_id
+
+    def _require_store(self) -> HistoryStore:
+        if self._store is None:
+            raise RuntimeError("the history store is not open")
+        return self._store
+
+    def before_run(self, command: BaseCommand) -> None:
+        """The command stack is about to run *command*: note what it says it will touch."""
+        if self._closed:
+            return
+        self._pending_keys = list(command.touched_objects())
+
+    def after_push(self, command: BaseCommand, merged_into: BaseCommand | None) -> None:
+        """*command* ran as a new change, or merged into *merged_into* (PRD 4.1, 4.2)."""
+        if self._closed:
+            return
+        self.ensure_loaded()
+        keys = unique([*self._pending_keys, *command.touched_objects()])
+        self._pending_keys = []
+        after = self._capture_after(keys)
+        before = {k: self._model.get(k, LAZY) for k in keys}
+        self._model.update(after)
+        open_id = self._ids.get(merged_into) if merged_into is not None else None
+        if open_id is not None and open_id == self._current:
+            self._ids[command] = open_id
+            known = self._keys.setdefault(open_id, [])
+            fresh = [k for k in keys if k not in known]
+            known.extend(fresh)
+            parent = self._parents.get(open_id)
+            description = merged_into.description if merged_into is not None else None
+            WORKER.submit(lambda: self._write_update(open_id, parent, keys, fresh, before, after,
+                                                     description))  # fmt: skip
+            return
+        change_id = self._next_id
+        self._next_id += 1
+        parent = self._current
+        self._ids[command] = change_id
+        self._keys[change_id] = keys
+        self._parents[change_id] = parent
+        self._current = change_id
+        description = command.description
+        sensitive = is_sensitive(command)
+        WORKER.submit(
+            lambda: self._write_change(
+                change_id, parent, description, sensitive, keys, before, after
+            )  # fmt: skip
+        )
+
+    def after_undo(self, command: BaseCommand) -> None:
+        """An in-memory command was undone by its own ``undo()`` (PRD 4.4)."""
+        change_id = self._ids.get(command)
+        if self._closed or change_id is None:
+            return
+        self._forget(change_id)
+        self._current = self._parents.get(change_id)
+        self._write_current()
+
+    def after_redo(self, command: BaseCommand) -> None:
+        """An in-memory command was redone by its own ``redo()``."""
+        change_id = self._ids.get(command)
+        if self._closed or change_id is None:
+            return
+        self._forget(change_id)
+        self._current = change_id
+        self._write_current()
+
+    def _forget(self, change_id: int) -> None:
+        """Drop the model's states for a change's objects; the next change that touches
+        them reads them from the database, which holds them exactly."""
+        for key in self._keys.get(change_id, []):
+            self._model.pop(key, None)
+
+    def _write_current(self) -> None:
+        current = self._current
+
+        def write() -> None:
+            self._require_store().set_meta(
+                META_CURRENT_CHANGE, "" if current is None else str(current)
+            )
+
+        WORKER.submit(write)
+
+    # ---- worker jobs ----
+
+    def _before_json(
+        self, store: HistoryStore, key: ObjectKey, value: Any, parent: int | None
+    ) -> Any:
+        if value is LAZY:
+            _found, value = store.latest_state(key[0], key[1], parent)
+        return encode(value, store)
+
+    def _write_change(
+        self,
+        change_id: int,
+        parent: int | None,
+        description: str,
+        sensitive: bool,
+        keys: list[ObjectKey],
+        before: dict[ObjectKey, Any],
+        after: dict[ObjectKey, Any],
+    ) -> None:
+        store = self._require_store()
+        objects: list[ObjectChange] = []
+        for key in keys:
+            old = self._before_json(store, key, before[key], parent)
+            new = encode(after[key], store)
+            if _same(old, new):
+                continue
+            objects.append(ObjectChange(key[0], key[1], old, new))
+        store.add_change(
+            parent, description, "edit", objects, sensitive=sensitive, change_id=change_id
+        )
+        store.set_meta(META_CURRENT_CHANGE, str(change_id))
+
+    def _write_update(
+        self,
+        change_id: int,
+        parent: int | None,
+        keys: list[ObjectKey],
+        fresh: list[ObjectKey],
+        before: dict[ObjectKey, Any],
+        after: dict[ObjectKey, Any],
+        description: str | None,
+    ) -> None:
+        store = self._require_store()
+        recorded = {o.key: o for o in store.change_objects(change_id)}
+        objects: list[ObjectChange] = []
+        for key in keys:
+            new = encode(after[key], store)
+            if key in recorded:
+                objects.append(ObjectChange(key[0], key[1], recorded[key].before, new))
+                continue
+            if key not in fresh:
+                # Declared by the open change but unchanged by it; compare with the state
+                # the line held before the change
+                old = store.latest_state(key[0], key[1], parent)[1]
+            else:
+                old = self._before_json(store, key, before[key], parent)
+            if not _same(old, new):
+                objects.append(ObjectChange(key[0], key[1], old, new))
+        store.update_change(change_id, objects, description)
+
+    # ---- saving ----
+
+    def pack(self, state_hash: str) -> Path:
+        """A consistent copy of the working copy, marked as saved now (PRD 5.3)."""
+        self.flush()
+        store = self._require_store()
+        old_saved = store.get_meta(META_SAVED_CHANGE)
+        old_hash = store.get_meta(META_SAVED_STATE_HASH)
+        store.set_meta(META_SAVED_CHANGE, "" if self._current is None else str(self._current))
+        store.set_meta(META_SAVED_STATE_HASH, state_hash)
+        target = store.path.with_name(f"{uuid.uuid4().hex}{PACK_SUFFIX}")
+        try:
+            store.backup_to(target)
+        finally:
+            store.set_meta(META_SAVED_CHANGE, old_saved)
+            store.set_meta(META_SAVED_STATE_HASH, old_hash)
+        return target
+
+    def saved(self, state_hash: str, path: Path) -> None:
+        """The file at *path* now holds the history as packed."""
+        store = self._require_store()
+        store.set_meta(META_SAVED_CHANGE, "" if self._current is None else str(self._current))
+        store.set_meta(META_SAVED_STATE_HASH, state_hash)
+        store.set_meta(META_DOCUMENT_PATH, str(path))
+
+    def for_copy(self) -> _CopySource:
+        """A source for writing a copy to another file: the copy carries the history, and
+        this document's own saved point and path stay as they are."""
+        return _CopySource(self)
+
+    # ---- closing ----
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self, *, delete: bool = True) -> None:
+        """Stop recording; delete the working copy unless *delete* is False (PRD 5.4)."""
+        if self._closed:
+            return
+        self.ensure_loaded()
+        self._closed = True
+        if self._scene.command_stack.recorder is self:
+            self._scene.command_stack.set_recorder(None)
+        WORKER.wait()
+        store = self._store
+        if store is not None:
+            if delete:
+                store.delete()
+            else:
+                store.close()
+
+
+class _CopySource:
+    """:class:`Recorder` as the source of a copy written elsewhere (Save As on a library
+    file, Library Export)."""
+
+    def __init__(self, recorder: Recorder) -> None:
+        self._recorder = recorder
+
+    @property
+    def document_id(self) -> str:
+        return self._recorder.document_id
+
+    def pack(self, state_hash: str) -> Path:
+        return self._recorder.pack(state_hash)
+
+    def saved(self, state_hash: str, path: Path) -> None:
+        """A copy does not move this document's saved point."""
+
+
+def _same(old: Any, new: Any) -> bool:
+    if old is None or new is None:
+        return old is None and new is None
+    return bool(canonical_json(old) == canonical_json(new))

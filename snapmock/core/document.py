@@ -12,6 +12,7 @@ from snapmock.core.clipboard_manager import ClipboardManager
 from snapmock.core.scene import SnapScene
 from snapmock.core.selection_manager import SelectionManager
 from snapmock.core.view import SnapView
+from snapmock.history.recorder import Recorder
 
 
 class Document(QObject):
@@ -48,6 +49,14 @@ class Document(QObject):
         self._display_name: str | None = display_name
         self.library_metadata: dict[str, Any] | None = library_metadata
         self.capture_metadata: dict[str, Any] | None = capture_metadata
+        # Saved history (Saved History PRD 5.1): a file's own history continues; any other
+        # document records a base change of its state now
+        self._history = (
+            Recorder.for_file(scene, file_path)
+            if file_path is not None
+            else Recorder.for_new_document(scene)
+        )
+        self._history.setParent(self)
         scene.command_stack.stack_changed.connect(self.title_changed)
 
     # --- core objects ---
@@ -67,6 +76,11 @@ class Document(QObject):
     @property
     def clipboard(self) -> ClipboardManager:
         return self._clipboard
+
+    @property
+    def history(self) -> Recorder:
+        """The document's saved history: its working copy and change records."""
+        return self._history
 
     # --- identity ---
 
@@ -113,7 +127,9 @@ class Document(QObject):
         return f"*{self.display_name}" if self.is_dirty else self.display_name
 
     def dispose(self) -> None:
-        """Release the Qt objects owned by this document."""
+        """Release the Qt objects owned by this document, and delete the working copy of
+        its history: the file keeps the history it was last saved with (PRD 5.4)."""
+        self._history.close()
         self._view.setScene(None)
         self._view.deleteLater()
         self._scene.deleteLater()

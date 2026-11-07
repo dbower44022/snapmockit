@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -70,6 +70,18 @@ class BaseCommand(ABC):
         """
 
 
+class StackRecorder(Protocol):
+    """What the command stack tells saved history (Saved History PRD 4)."""
+
+    def before_run(self, command: BaseCommand) -> None: ...
+
+    def after_push(self, command: BaseCommand, merged_into: BaseCommand | None) -> None: ...
+
+    def after_undo(self, command: BaseCommand) -> None: ...
+
+    def after_redo(self, command: BaseCommand) -> None: ...
+
+
 class CommandStack(QObject):
     """Manages an ordered stack of :class:`BaseCommand` objects with undo/redo.
 
@@ -99,8 +111,17 @@ class CommandStack(QObject):
         self._index: int = 0  # points *past* the last executed command
         self._limit = limit
         self._clean_index: int = 0
+        self._recorder: StackRecorder | None = None
 
     # --- public API ---
+
+    @property
+    def recorder(self) -> StackRecorder | None:
+        return self._recorder
+
+    def set_recorder(self, recorder: StackRecorder | None) -> None:
+        """Tell *recorder* about every push, merge, undo and redo from now on."""
+        self._recorder = recorder
 
     @property
     def limit(self) -> int:
@@ -122,6 +143,9 @@ class CommandStack(QObject):
         Clears the redo history.  If the stack exceeds *limit*, the oldest
         command is dropped.
         """
+        recorder = self._recorder
+        if recorder is not None:
+            recorder.before_run(command)
         # Try merging with the top command
         if self._index > 0:
             top = self._commands[self._index - 1]
@@ -132,6 +156,8 @@ class CommandStack(QObject):
                     # top command's prior effect is already reflected in the
                     # scene.
                     command.redo()
+                    if recorder is not None:
+                        recorder.after_push(command, top)
                     self._emit_signals()
                     return
 
@@ -141,6 +167,8 @@ class CommandStack(QObject):
         command.redo()
         self._commands.append(command)
         self._index += 1
+        if recorder is not None:
+            recorder.after_push(command, None)
 
         # Enforce limit
         if len(self._commands) > self._limit:
@@ -157,15 +185,25 @@ class CommandStack(QObject):
         if not self.can_undo:
             return
         self._index -= 1
-        self._commands[self._index].undo()
+        command = self._commands[self._index]
+        if self._recorder is not None:
+            self._recorder.before_run(command)
+        command.undo()
+        if self._recorder is not None:
+            self._recorder.after_undo(command)
         self._emit_signals()
 
     def redo(self) -> None:
         """Redo the next command, if any."""
         if not self.can_redo:
             return
-        self._commands[self._index].redo()
+        command = self._commands[self._index]
+        if self._recorder is not None:
+            self._recorder.before_run(command)
+        command.redo()
         self._index += 1
+        if self._recorder is not None:
+            self._recorder.after_redo(command)
         self._emit_signals()
 
     def clear(self) -> None:
