@@ -2934,16 +2934,7 @@ class MainWindow(QMainWindow):
         ):
             # Cut erases the pixels the user sees: the topmost visible layer with an image
             # under the selection, whose lock refuses it (pass findings 10 and 16)
-            source = self._raster_cut_source(active.selection_rect)
-            if not self._require(
-                "Cut",
-                (source is not None, "an image under the selection"),
-                (source is None or not source.locked, "an unlocked layer under the selection"),
-            ):
-                return
-            assert source is not None
-            self._copy_raster_selection(active)
-            self._cut_raster_selection(active, source.layer_id)
+            self._erase_raster_selection(active, "Cut")
             return
         items = self._require_selection("Cut")
         if not items:
@@ -2999,6 +2990,24 @@ class MainWindow(QMainWindow):
         engine = RenderEngine(self._scene)
         image = engine.render_region(rect)
         self._clipboard.copy_raster_region(image, rect)
+
+    def _erase_raster_selection(
+        self, tool: RasterSelectTool | LassoSelectTool, action: str
+    ) -> None:
+        """Cut or Delete on a marquee: erase the pixels the user sees, on the topmost
+        visible layer with an image under the selection, whose lock refuses it (pass
+        findings 10 and 16). Cut copies them first; Delete does not."""
+        source = self._raster_cut_source(tool.selection_rect)
+        if not self._require(
+            action,
+            (source is not None, "an image under the selection"),
+            (source is None or not source.locked, "an unlocked layer under the selection"),
+        ):
+            return
+        assert source is not None
+        if action == "Cut":
+            self._copy_raster_selection(tool)
+        self._cut_raster_selection(tool, source.layer_id)
 
     def _raster_cut_source(self, rect: QRectF) -> Layer | None:
         """The topmost visible layer holding an image under *rect*, or None (Doug's
@@ -3194,6 +3203,13 @@ class MainWindow(QMainWindow):
         # the window takes before the view's key handler sees it (General UI PRD 2.64;
         # Doug's display, 09-26-26)
         if self._view.delete_selected_guide():
+            return
+        # A raster or lasso marquee: Delete erases its pixels to transparency, as Cut
+        # does, and copies nothing (Navigation PRD 5.5.5; Doug's decision of 11-07-26)
+        active = self._tool_manager.active_tool
+        if isinstance(active, (RasterSelectTool, LassoSelectTool)):
+            if active.has_active_selection:
+                self._erase_raster_selection(active, "Delete")
             return
         items = self._require_selection("Delete")
         if not items:

@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.79</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.80</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.79</dd>
-    <dt>Last Updated</dt>    <dd>11-07-26 00:27</dd>
+    <dt>Document version</dt><dd>1.80</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 00:53</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.80</td>
+        <td class="nowrap">11-07-26 00:53</td>
+        <td>Doug Bower</td>
+        <td><strong>4.1, 6.1</strong>: <code>LibraryManager.create_from_image</code> gives the new document a transparent canvas colour (Doug's decision A of 11-07-26: a cut from a screenshot showed white, the canvas colour beneath, where transparency was expected, and Delete with a marquee deleted the object selected before it and left the image alone); the manifest's <code>canvas</code> object gains <code>color</code>, since the canvas colour had never been saved and every document reopened white. Navigation PRD 1.16 (5.5.5, Delete on a marquee). No new module.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.79</td>
         <td class="nowrap">11-07-26 00:27</td>
@@ -679,6 +686,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">11-07-26 00:53</td>
+        <td>4.1, 6.1</td>
+        <td>Changed / Fixed</td>
+        <td><strong>Changed</strong> (Doug's decision A of 11-07-26: a cut from a screenshot showed white, the canvas colour beneath, where transparency was expected, and Delete with a marquee deleted the object selected before it and left the image alone.) A screenshot document's canvas colour is transparent; <code>canvas.color</code> is saved and read. Fixed with it: a canvas colour set in the Property Panel was lost when the document was closed and reopened.</td>
+      </tr>
       <tr>
         <td class="nowrap">11-07-26 00:27</td>
         <td>3.4.2, 3.7.3, 3.9</td>
@@ -2208,7 +2221,7 @@ SnapMock augments this with:</p>
     <tr><th><code>canvas_width</code></th><td>int</td><td>Canvas width in pixels.</td></tr>
     <tr><th><code>canvas_height</code></th><td>int</td><td>Canvas height in pixels.</td></tr>
     <tr><th><code>canvas_dpi</code></th><td>int</td><td>Canvas resolution (default: 72).</td></tr>
-    <tr><th><code>background_color</code></th><td>QColor</td><td>Canvas background color (default: white). Transparent is supported for PNG export.</td></tr>
+    <tr><th><code>background_color</code></th><td>QColor</td><td>Canvas background color (default: white; transparent for a document made from a screenshot, 11-07-26). Transparent is supported for PNG export. The project file carries it as <code>canvas.color</code>, an <code>#AARRGGBB</code> string written only when it is not white; an absent key reads as white, so <code>format_version</code> stays 1.</td></tr>
     <tr><th><code>border_width</code></th><td>int</td><td>Canvas border thickness in pixels on each side, 0 for none (Navigation &amp; Raster Operations PRD 10.3).</td></tr>
     <tr><th><code>border_color</code></th><td>QColor</td><td>Canvas border colour; its alpha carries the border's transparency.</td></tr>
     <tr><th><code>border_style</code></th><td>str</td><td>Canvas border line type: solid, dashed, dotted, dashdot, dashdotdot.</td></tr>

@@ -108,6 +108,10 @@ def save_project(
             "dpi": scene.canvas_dpi,
         },
     }
+    if scene.background_color != QColor("white"):
+        # The canvas colour, written only when it is not the default white, so a file
+        # written before it was saved reads as white and format_version stays 1
+        manifest["canvas"]["color"] = scene.background_color.name(QColor.NameFormat.HexArgb)
     if scene.has_border:
         # An absent block means no border, so a file written before the border existed
         # reads correctly and format_version stays 1 (Navigation PRD 10.8).
@@ -315,6 +319,9 @@ def load_project(path: Path) -> SnapScene:
         height=int(canvas.get("height", 1080)),
     )
     scene.set_canvas_dpi(int(canvas.get("dpi", DEFAULT_CANVAS_DPI)))
+    colour = QColor(str(canvas.get("color", "")))
+    if colour.isValid():
+        scene.set_background_color(colour)
     _apply_border(scene, canvas.get("border"))
     # Remove the default layer
     default_layer = scene.layer_manager.active_layer

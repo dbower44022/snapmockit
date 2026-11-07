@@ -179,6 +179,9 @@ class LibraryManager(QObject):
         """
         pixmap = image if isinstance(image, QPixmap) else QPixmap.fromImage(image)
         scene = SnapScene(width=max(1, pixmap.width()), height=max(1, pixmap.height()))
+        # A transparent canvas colour, so what Cut or Delete erases from the image shows
+        # the checkerboard and exports as transparency (Doug's decision A of 11-07-26)
+        scene.set_background_color(QColor(0, 0, 0, 0))
         lm = scene.layer_manager
         bg_layer = lm.active_layer
         if bg_layer is None:

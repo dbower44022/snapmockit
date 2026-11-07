@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Navigation &amp; Raster Operations</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.15</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.16</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Select / Move · Pan · Zoom · Raster selection · Crop · Resize canvas · Border · Copy, cut, paste, duplicate</dd>
-    <dt>Document version</dt><dd>1.15</dd>
-    <dt>Last Updated</dt>    <dd>11-06-26 00:01</dd>
+    <dt>Document version</dt><dd>1.16</dd>
+    <dt>Last Updated</dt>    <dd>11-07-26 00:53</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.16</td>
+        <td class="nowrap">11-07-26 00:53</td>
+        <td>Doug Bower</td>
+        <td><strong>5.5.2, 5.5.5</strong>: Delete with a raster or lasso selection erases its pixels to transparency without copying them (new 5.5.5), and a screenshot document's transparent canvas colour makes what Cut and Delete erase show as the checkerboard (Doug's decision A of 11-07-26: a cut from a screenshot showed white, the canvas colour beneath, where transparency was expected, and Delete with a marquee deleted the object selected before it and left the image alone). Technical Architecture PRD 1.80.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.15</td>
         <td class="nowrap">11-06-26 00:01</td>
@@ -171,6 +178,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">11-07-26 00:53</td>
+        <td>5.5.2, 5.5.5</td>
+        <td>Added / Decision</td>
+        <td><strong>Added</strong> (Doug's decision A of 11-07-26: a cut from a screenshot showed white, the canvas colour beneath, where transparency was expected, and Delete with a marquee deleted the object selected before it and left the image alone.) 5.5.5 Delete on a marquee; 5.5.2 names what an erased area shows.</td>
+      </tr>
       <tr>
         <td class="nowrap">11-06-26 00:01</td>
         <td>2.5.1, 2.5.2</td>
@@ -1245,6 +1258,10 @@ of a screenshot, cutting or copying it, and pasting it as a movable element.</p>
   The erased area becomes transparent (alpha = 0) or fills with the canvas background
   color (configurable in Preferences: "Cut fills with transparency" checkbox, default:
   transparency).</li>
+  <li>The erased pixels show what is beneath them, which is the canvas colour. A document
+  made from a screenshot (a capture, an imported image, a paste as a new image) has a
+  transparent canvas colour, so the erased area shows the checkerboard and a PNG export
+  carries it as transparency (11-07-26).</li>
   <li>If the source is "All Visible Layers," the cut only erases from the active layer (not
   all layers).</li>
   <li>Push a RasterCutCommand to the CommandStack. The command stores: the original pixel data
@@ -1277,6 +1294,19 @@ of a screenshot, cutting or copying it, and pasting it as a movable element.</p>
   <li>Does NOT erase the source pixels (unlike Cut).</li>
   <li>Switches to Select tool with the new item selected.</li>
   <li>This is the quick workflow for "grab a piece of the screenshot and make it movable."</li>
+</ul>
+
+<p><strong>5.5.5 Delete (Delete key, Edit &gt; Delete), added 11-07-26:</strong></p>
+
+<ul>
+  <li>With a raster or lasso selection active, Delete erases the pixels within it on the
+  same layer Cut would (the topmost visible layer with an image under the selection,
+  refused when that layer is locked), exactly as Cut does, but copies nothing.</li>
+  <li>It acts on the marquee alone: an object selected before the marquee was drawn is
+  not deleted. With the Raster or Lasso Selection tool active and no marquee, Delete does
+  nothing.</li>
+  <li>Push a RasterCutCommand, so one undo restores the pixels. The selection is
+  dismissed.</li>
 </ul>
 
 <h3 id="s5-6">Marching Ants Rendering</h3>
