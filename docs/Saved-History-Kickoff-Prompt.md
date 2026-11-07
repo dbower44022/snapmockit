@@ -1,6 +1,6 @@
 # Kickoff Prompt: Saved History
 
-Last Updated: 11-07-26 12:37 · Revision 1.0
+Last Updated: 11-07-26 14:32 · Revision 1.1
 
 Paste everything below the line into a new Claude Code session rooted in this repository on the Linux machine. Start it only when no other session is committing in this working directory. The work touches `snapmock/core/command_stack.py`, every file under `snapmock/commands/`, `snapmock/io/project_serializer.py`, `snapmock/library/manager.py` and `snapmock/main_window.py`, which every other session touches too.
 
@@ -30,7 +30,10 @@ The PRD is binding, including the draft answers to its Section 11 questions, whi
 - New Section 4.5: the saved history model and its rules for other subsystems.
 - Section 10: the `snapmock/history/` package with its seven modules, `snapmock/ui/history_panel.py`, and `tests/test_history/`.
 
-Code lands only in the modules Section 10 names. A module the work needs that Section 10 does not name is a stop: raise it with Doug before creating it.
+Code lands only in the modules Section 10 names. A module the work needs that Section 10 does not name is a stop: raise it with Doug before creating it. Two placements are settled here so that they are not stops:
+
+- **Pruning** (PRD Section 6) lands in `history/store.py`, which Section 10 describes as owning the working copy.
+- **The application data folder** is resolved in `history/store.py` with `QStandardPaths`. Tests redirect it through a new `tests/conftest.py` fixture that points it at `tmp_path`.
 
 ## Read first, in this order
 
@@ -40,7 +43,7 @@ Code lands only in the modules Section 10 names. A module the work needs that Se
    - `BaseCommand`, with `merge_id`, `merge_with` and `discard`;
    - `CommandStack.push`, which merges into the top command, truncates the redo history and enforces the limit;
    - `undo`, `redo`, `clear`, `mark_clean` and `set_limit`.
-4. Every command class under `snapmock/commands/`: 47 classes in 24 files. Read the names and the objects each one changes; each needs `touched_objects()`. Look hardest at:
+4. Every command class under `snapmock/commands/`: 47 classes in 23 files. Read the names and the objects each one changes; each needs `touched_objects()`. Look hardest at:
    - `macro_command.py`;
    - `merge_commands.py`: `MergeLayersCommand`, which is Flatten All, Merge Down and Merge Visible;
    - `raster_commands.py`: `CropCanvasCommand`, `RasterCutCommand`, `ResizeCanvasCommand`, `ResizeImageCommand`;
@@ -81,7 +84,7 @@ Do not write anything until all ten are read.
 Check every item below at the start, and report any difference before step 1.
 
 - Nothing in the code records history. The command stack holds at most `UNDO_LIMIT` commands (200, adjustable in Preferences > Performance), in memory only.
-- The two PRDs above are in the working tree. They may be uncommitted: Doug decides when they are committed.
+- The two PRDs above are committed (77bb743), and the working tree is clean.
 - The suite is expected to pass with ruff and mypy strict clean, once the two environmental tests are deselected (see the suite command below). Run it once at the start and record the counts in the notes.
 - The `*.snagx` sample files are git-ignored. Any test that uses them must skip when they are absent.
 
@@ -107,6 +110,8 @@ A stopping point is where work pauses for Doug's go-ahead. Between two stopping 
    - the compression fix in `update_library_metadata`;
    - the working copy lifecycle of PRD Section 5, including the saved state check;
    - the compatibility cases of PRD Section 3.6, as tests.
+
+   **Stop:** from this step on, every `.smk` file written carries `history/history.db`. Report the archive listing of one saved file and the round trip of its history before going on.
 5. **Undo across sessions.** Build `history/restore.py`'s `RestoreStatesCommand`, and add undo and redo beyond the in-memory commands (PRD Section 4.4). Add the test that every command class undone by its own `undo()` and by its change record serializes identically. **Stop:** Ctrl+Z across a close and reopen now works on the display, with no new UI. Give Doug a short display check.
 6. **The history panel and selective undo.** Build:
    - `ui/history_panel.py` and View > Show History Panel;
@@ -122,7 +127,7 @@ A stopping point is where work pauses for Doug's go-ahead. Between two stopping 
    - Save As with Qt's own file dialog and the Include History checkbox, applied also to Save As on a library file and to Library Export in the SnapMock Project format;
    - the flatten and erase warning, with its three choices, its suppression rule and the sensitive list from PRD Section 11, question 3;
    - the raw-bytes tests of acceptance criteria 12 and 16.
-8. **Crash recovery and pruning.** Build `history/recovery.py` and the startup offer (PRD Section 2.8). Build pruning (PRD Section 6), the size-limit preference, and the "In-memory undo steps" label (PRD Section 2.9). **Stop** for a display check of recovery: kill the app with unsaved changes, then start it.
+8. **Crash recovery and pruning.** Build `history/recovery.py` and the startup offer (PRD Section 2.8). Build pruning (PRD Section 6), the size-limit preference, and the "In-memory undo steps" label (PRD Section 2.9). **Stop** for a display check that covers step 7 and step 8: the history indicator, File > Clear History and its confirmation, Save As with the Include History checkbox, the flatten and erase warning, and crash recovery (kill the app with unsaved changes, then start it).
 9. **Performance.** Add benchmark tests for every limit in PRD Section 8, marked so the normal suite run can skip them. Record the measured numbers in the notes. A limit that is missed is a stop, not a silent change.
 10. **Close-out.**
     - Saved History PRD 1.1: change log rows for every deviation and every silence decided.
@@ -159,4 +164,5 @@ Apply the two-part test from the global guidance. No decision is expected to pas
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.1 | 11-07-26 14:32 | Claude (Claude Code) | Six changes, approved by Doug (option A) at the start of the build session. A stop added after step 4, the first step that writes history into `.smk` files. The step 8 display check widened to cover step 7's dialogs. Pruning and the application data folder placed in `history/store.py`, with a test fixture for the folder, since Section 10 names neither. Command files corrected from 24 to 23. Starting state: the PRDs are committed in 77bb743. |
 | 1.0 | 11-07-26 12:37 | Claude (Claude Code) | First issue, written at the close of the 11-07-26 session that took the five decisions and wrote the Saved History PRD. |
