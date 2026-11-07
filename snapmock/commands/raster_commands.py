@@ -8,6 +8,7 @@ from PyQt6.QtCore import QPointF, QRectF, QSizeF
 from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import CANVAS_KEY, ObjectKey, item_objects, unique
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
@@ -96,6 +97,9 @@ class CropCanvasCommand(BaseCommand):
         for gitem, orig_pos in self._item_positions:
             gitem.setPos(orig_pos)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY, *item_objects(item for item, _pos in self._item_positions)]
+
     @property
     def description(self) -> str:
         return "Crop canvas"
@@ -118,18 +122,21 @@ class RasterCutCommand(BaseCommand):
         # Backup of (item, original_pixmap) for affected RasterRegionItems
         self._backups: list[tuple[RasterRegionItem, QPixmap]] = []
 
-    def redo(self) -> None:
+    def _targets(self) -> list[RasterRegionItem]:
+        """The images on the source layer that the selection crosses: what redo erases."""
         from snapmock.items.raster_region_item import RasterRegionItem
 
+        return [
+            gitem
+            for gitem in self._scene.items()
+            if isinstance(gitem, RasterRegionItem)
+            and gitem.layer_id == self._source_layer_id
+            and self._selection_rect.intersects(gitem.sceneBoundingRect())
+        ]
+
+    def redo(self) -> None:
         self._backups.clear()
-        for gitem in self._scene.items():
-            if not isinstance(gitem, RasterRegionItem):
-                continue
-            if gitem.layer_id != self._source_layer_id:
-                continue
-            item_rect = gitem.sceneBoundingRect()
-            if not self._selection_rect.intersects(item_rect):
-                continue
+        for gitem in self._targets():
             # Save original pixmap for undo
             self._backups.append((gitem, QPixmap(gitem._pixmap)))  # noqa: SLF001
             # Erase the intersection region using QImage (QPixmap lacks alpha on X11)
@@ -151,6 +158,10 @@ class RasterCutCommand(BaseCommand):
             gitem._pixmap = QPixmap(original_pixmap)  # noqa: SLF001
             gitem.update()
         self._backups.clear()
+
+    def touched_objects(self) -> list[ObjectKey]:
+        cut = [item for item, _pixmap in self._backups]
+        return unique([*item_objects(self._targets()), *item_objects(cut)])
 
     @property
     def description(self) -> str:
@@ -197,6 +208,9 @@ class ResizeCanvasCommand(BaseCommand):
         self._scene.set_canvas_size(self._old_size)
         for gitem, orig in self._item_offsets:
             gitem.setPos(orig)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY, *item_objects(item for item, _pos in self._item_offsets)]
 
     @property
     def description(self) -> str:
@@ -336,6 +350,9 @@ class ResizeImageCommand(BaseCommand):
             target._stretch = source._stretch  # noqa: SLF001
 
         target.update()
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY, *item_objects(item for item, _pos, _s in self._item_snapshots)]
 
     @property
     def description(self) -> str:

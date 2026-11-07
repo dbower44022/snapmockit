@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object, item_objects
 from snapmock.items.base_item import SnapGraphicsItem
 
 _PROPERTY_MERGE_BASE = 2000
@@ -31,6 +32,9 @@ class ModifyPropertyCommand(BaseCommand):
 
     def undo(self) -> None:
         setattr(self._item, self._prop_name, self._old_value)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:
@@ -72,6 +76,9 @@ class ModifyPropertiesCommand(BaseCommand):
     def undo(self) -> None:
         for item, old in zip(self._items, self._old_values):
             setattr(item, self._prop_name, old)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
 
     @property
     def description(self) -> str:

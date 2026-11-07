@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from PyQt6.QtGui import QTextCharFormat, QTextCursor
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 
 if TYPE_CHECKING:
     from snapmock.core.rich_text_mixin import RichTextMixin
@@ -75,6 +76,9 @@ class TextFormatCommand(BaseCommand):
             fmt.setForeground(QColor(value))
         elif prop == "background":
             fmt.setBackground(QColor(value))
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(cast(Any, self._item))]
 
     @property
     def description(self) -> str:

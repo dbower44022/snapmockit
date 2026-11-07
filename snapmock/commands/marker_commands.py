@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from snapmock.config.constants import DisplayMode
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object, item_objects
 from snapmock.items.emoji_item import EmojiItem
 from snapmock.items.numbered_step_item import NumberedStepItem
 from snapmock.items.stamp_item import StampItem
@@ -65,6 +66,9 @@ class RenumberStepsCommand(BaseCommand):
         for item, (_id, old, _new) in zip(self._items, self.item_assignments):
             item.number_value = old
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
+
     @property
     def description(self) -> str:
         return "Renumber all steps"
@@ -102,6 +106,9 @@ class ChangeStampCommand(BaseCommand):
     def undo(self) -> None:
         self._item.apply_stamp_state(self._old_state)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
+
     @property
     def description(self) -> str:
         return f"Change stamp to {self._new_info.name}"
@@ -130,6 +137,9 @@ class ChangeEmojiCommand(BaseCommand):
 
     def undo(self) -> None:
         self._item.set_emoji(self.old_emoji_char, self.old_emoji_name)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

@@ -6,6 +6,7 @@ from PyQt6.QtCore import QPointF
 from PyQt6.QtGui import QTransform
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 from snapmock.items.base_item import SnapGraphicsItem
 
 
@@ -33,6 +34,9 @@ class TransformItemCommand(BaseCommand):
     def undo(self) -> None:
         self._item.setPos(self._old_pos)
         self._item.setTransform(self._old_transform)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

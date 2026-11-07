@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QPointF, QRectF
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_objects
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
@@ -100,6 +101,9 @@ class ChangeZOrderCommand(BaseCommand):
     def _apply_z_values(self, layer_id: str) -> None:
         apply_layer_z_values(self._scene, layer_id)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
+
     @property
     def description(self) -> str:
         mode_labels = {
@@ -178,6 +182,9 @@ class AlignItemsCommand(BaseCommand):
         for item, pos in zip(self._movable, self._old_positions):
             item.setPos(pos)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._movable)
+
     @property
     def description(self) -> str:
         labels = {
@@ -240,6 +247,9 @@ class DistributeItemsCommand(BaseCommand):
         for item, pos in zip(self._items, self._old_positions):
             item.setPos(pos)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
+
     @property
     def description(self) -> str:
         if self._direction == "horizontal":
@@ -284,6 +294,9 @@ class AlignToCanvasCommand(BaseCommand):
     def undo(self) -> None:
         for item, pos in zip(self._items, self._old_positions):
             item.setPos(pos)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
 
     @property
     def description(self) -> str:

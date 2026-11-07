@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QPointF, QSizeF
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import CANVAS_KEY, ObjectKey, item_objects
 
 if TYPE_CHECKING:
     from snapmock.core.scene import SnapScene
@@ -62,6 +63,9 @@ class RotateCanvasCommand(BaseCommand):
             if old_pos is not None:
                 scene_item.setPos(old_pos)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY, *item_objects(self._scene.annotation_items())]
+
     @property
     def description(self) -> str:
         direction = "CW" if self._clockwise else "CCW"
@@ -106,6 +110,9 @@ class FlipCanvasCommand(BaseCommand):
             old_pos = self._old_positions.get(scene_item.item_id)
             if old_pos is not None:
                 scene_item.setPos(old_pos)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._scene.annotation_items())
 
     @property
     def description(self) -> str:

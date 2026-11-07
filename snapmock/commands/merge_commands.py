@@ -18,6 +18,14 @@ from snapmock.commands.arrange_commands import apply_layer_z_values
 from snapmock.core.command_stack import BaseCommand
 from snapmock.core.layer import LAYER_TYPE_BACKGROUND, Layer
 from snapmock.core.render_engine import RenderEngine
+from snapmock.history.records import (
+    CANVAS_KEY,
+    ObjectKey,
+    item_object,
+    item_objects,
+    layer_key,
+    unique,
+)
 from snapmock.items.base_item import SnapGraphicsItem
 from snapmock.items.raster_region_item import RasterRegionItem
 
@@ -157,6 +165,20 @@ class MergeLayersCommand(BaseCommand):
             apply_layer_z_values(self._scene, merged.layer.layer_id)
         if self._mgr.layer_by_id(self._active_before) is not None:
             self._mgr.set_active(self._active_before)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        keys = [CANVAS_KEY, *(layer_key(lid) for lid in self._layer_ids)]
+        if self._result is not None:
+            keys.append(layer_key(self._result.layer_id))
+        if self._merged:
+            items = [item for merged in self._merged for item in merged.items]
+        else:
+            wanted = set(self._layer_ids)
+            items = [i for i in self._scene.annotation_items() if i.layer_id in wanted]
+        keys.extend(item_objects(items))
+        if self._region is not None:
+            keys.append(item_object(self._region))
+        return unique(keys)
 
     @property
     def description(self) -> str:

@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 11-07-26 14:58 · Revision 1.1
+Last Updated: 11-07-26 15:09 · Revision 1.2
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -12,7 +12,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 |---|---|---|---|
 | 1 | These notes; the starting state verified | Done — **stop** | this commit |
 | 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Done | this commit |
-| 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Not started | |
+| 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Done | this commit |
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Not started — **stop** | |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Not started — **stop**, display check | |
 | 6 | The history panel and selective undo | Not started — **stop**, display check | |
@@ -77,9 +77,24 @@ Each is decided as the kickoff prompt states it. Each becomes a change log row i
 
 **The suite** at this commit: 2005 passed, 14 skipped, 2 deselected, in 6 minutes 51 seconds. Ruff and mypy strict clean.
 
+## 5. What step 3 built
+
+- **`BaseCommand.touched_objects()`** (`snapmock/core/command_stack.py`). It is asked before and after every run, redo or undo. The answer before must name every existing object the run changes; the answer after may add objects the run created, such as a merge's raster region or a new layer. The default is an empty list, kept for the four library file commands; every document command overrides it.
+- **All 48 document command classes** declare their objects: the 47 under `snapmock/commands/` and `_AddItemOnNewLayerCommand` in `snapmock/io/importer.py`. `records.item_object` names a group's member by its top-level group. `RasterCutCommand` gains `_targets()`, the images its redo erases, shared by redo and the declaration. Commands that change the active layer (adding, duplicating, removing a layer; merging; the background layer) also declare the canvas, whose state holds the active layer (PRD 3.4).
+- **Object state capture** (`snapmock/history/recorder.py`): `item_state`, `layer_state`, `canvas_state`, `guides_state`, `capture`, `snapshot`. `project_serializer.py` gains `canvas_entry` and `layer_entry`, which `save_project` now uses, so saved history and the file share one form.
+- **Positions.** An item's state records its place in its layer (`layer_index`); a layer's state leaves its member list out and records its place in the stack (`stack_index`). Removing an item shifts the place of every item above it, and those neighbours are not changed objects: `recorder.comparable` leaves positions out. A command that moves an object, such as Bring to Front or a layer reorder, declares the object it moves.
+- **`tests/test_history/test_touched_objects.py`**: a document holding every kind of object, two layers, a group and two guides. Each of the 48 classes, plus Flatten All and a property change on a group's member, runs redo, undo and redo again; the test fails on an undeclared change, on a scenario that changes nothing, and on a document command class with no scenario. Checked by breaking two declarations on purpose: five tests failed, as they should.
+
+**The suite** at this commit: 2057 passed, 14 skipped, 2 deselected, in 7 minutes 42 seconds. Ruff and mypy strict clean.
+
+### 5.1 Decided for step 4: where a change's before states come from
+
+PRD 4.1 has the recorder serialize each declared object before the command runs. Reading the tools shows that this records wrong states. Most tools put the scene back before pushing, as the select tool's drag does (`select_tool.py:1018`). Some do not: the text tool turns auto width off outside any command, and Replace All pushes `TextEditCommand` after the text has already changed. So the recorder keeps its own model of the document, the last recorded state of each object, and a change's before state is that model's entry: the state the previous change left. That is exactly what undo by change record must restore. The after states are read from the scene after the command runs. The cost: the recorder holds one state per object in memory, with images as tile references, not pixels. Only one option works, so this is decided, not surfaced, and becomes a change log row in PRD 1.1.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.2 | 11-07-26 15:09 | Claude (Claude Code) | Step 3 done: Section 5, every command's declaration and its test, and the source of before states decided for step 4. |
 | 1.1 | 11-07-26 14:58 | Claude (Claude Code) | Step 2 done: Section 4, the store, its tests, and the tile hash departure. |
 | 1.0 | 11-07-26 14:40 | Claude (Claude Code) | First issue: the phase table, the starting state verified at 76c05f0, the six silences decided, two findings that correct the kickoff's reading, and five findings for the steps ahead. |

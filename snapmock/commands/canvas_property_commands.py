@@ -9,6 +9,7 @@ from PyQt6.QtGui import QColor
 
 from snapmock.config.constants import BorderStyle
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import CANVAS_KEY, ObjectKey
 
 if TYPE_CHECKING:
     from snapmock.core.scene import SnapScene
@@ -47,6 +48,9 @@ class SetCanvasPropertyCommand(BaseCommand):
 
     def undo(self) -> None:
         self._apply(self._old_value)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY]
 
     @property
     def description(self) -> str:
@@ -113,6 +117,9 @@ class SetCanvasBorderCommand(BaseCommand):
 
     def undo(self) -> None:
         self._apply(self._old_value)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY]
 
     @property
     def description(self) -> str:

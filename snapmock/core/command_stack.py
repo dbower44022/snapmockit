@@ -1,10 +1,16 @@
 """Undo/redo command infrastructure."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from snapmock.config.constants import UNDO_LIMIT
+
+if TYPE_CHECKING:
+    from snapmock.history.records import ObjectKey
 
 
 class BaseCommand(ABC):
@@ -32,7 +38,7 @@ class BaseCommand(ABC):
         """
         return 0
 
-    def merge_with(self, other: "BaseCommand") -> bool:
+    def merge_with(self, other: BaseCommand) -> bool:
         """Attempt to merge *other* into this command.
 
         Return ``True`` if the merge was successful (and *other* should be
@@ -40,6 +46,19 @@ class BaseCommand(ABC):
         merges.
         """
         return False
+
+    def touched_objects(self) -> list[ObjectKey]:
+        """The objects this command changes: items, layers, the canvas, the guide set
+        (Saved History PRD 4.1).
+
+        Asked twice for each run, by redo or undo alike: once before and once after. The
+        answer before must name every existing object the run changes; the answer after
+        may add the objects the run created. A group's member is named by its top-level
+        group (``records.item_object``). The default, nothing, is for commands that do not
+        change a document, such as the library's file commands; every document command
+        overrides it.
+        """
+        return []
 
     def discard(self) -> None:
         """Release resources when the stack drops this command for good.

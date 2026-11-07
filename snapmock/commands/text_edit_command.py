@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from PyQt6.QtCore import QRectF
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 
 if TYPE_CHECKING:
     from snapmock.core.rich_text_mixin import RichTextMixin
@@ -71,6 +72,9 @@ class TextEditCommand(BaseCommand):
         self._item.set_html(self._old_html)
         if hasattr(self._item, "update"):
             self._item.update()
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(cast(Any, self._item))]
 
     @property
     def description(self) -> str:

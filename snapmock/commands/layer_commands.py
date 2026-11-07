@@ -9,6 +9,14 @@ from PyQt6.QtGui import QPixmap
 
 from snapmock.core.command_stack import BaseCommand
 from snapmock.core.layer import LAYER_TYPE_BACKGROUND, Layer
+from snapmock.history.records import (
+    CANVAS_KEY,
+    ObjectKey,
+    item_object,
+    item_objects,
+    layer_key,
+    unique,
+)
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
@@ -45,6 +53,13 @@ class AddLayerCommand(BaseCommand):
             self._mgr.remove_layer(self._layer.layer_id)
         if self._mgr.layer_by_id(self._previous_active_id) is not None:
             self._mgr.set_active(self._previous_active_id)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        # The new layer becomes the active one, which the canvas state holds
+        keys = [CANVAS_KEY]
+        if self._layer is not None:
+            keys.append(layer_key(self._layer.layer_id))
+        return keys
 
     @property
     def description(self) -> str:
@@ -92,6 +107,12 @@ class DuplicateLayerCommand(BaseCommand):
         self._mgr.remove_layer(self._layer.layer_id)
         self._mgr.set_active(self._source_id)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        keys = [CANVAS_KEY, *item_objects(self._clones)]
+        if self._layer is not None:
+            keys.append(layer_key(self._layer.layer_id))
+        return keys
+
     @property
     def description(self) -> str:
         return "Duplicate layer"
@@ -114,6 +135,9 @@ class RemoveLayerCommand(BaseCommand):
         if self._layer is not None and self._index >= 0:
             self._mgr.insert_layer(self._layer, self._index)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [CANVAS_KEY, layer_key(self._layer_id)]
+
     @property
     def description(self) -> str:
         return "Remove layer"
@@ -134,6 +158,9 @@ class ReorderLayerCommand(BaseCommand):
 
     def undo(self) -> None:
         self._mgr.move_layer(self._layer_id, self._old_index)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [layer_key(self._layer_id)]
 
     @property
     def description(self) -> str:
@@ -198,6 +225,9 @@ class ChangeLayerPropertyCommand(BaseCommand):
     def undo(self) -> None:
         self._apply(self._old_value)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [layer_key(self._layer_id)]
+
     @property
     def description(self) -> str:
         return f"Change layer {self._prop_name}"
@@ -253,6 +283,10 @@ class CreateBackgroundLayerCommand(BaseCommand):
         self._mgr.remove_layer(self._layer.layer_id)
         if self._mgr.layer_by_id(self._active_before) is not None:
             self._mgr.set_active(self._active_before)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        # The canvas is resized to the image from the top-left corner, so no item moves
+        return unique([CANVAS_KEY, layer_key(self._layer.layer_id), item_object(self._item)])
 
     @property
     def description(self) -> str:

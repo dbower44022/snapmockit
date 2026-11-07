@@ -84,6 +84,45 @@ def _encode_png(image: QImage) -> bytes:
     return bytes(buf.data().data())
 
 
+def canvas_entry(scene: SnapScene) -> dict[str, Any]:
+    """The manifest's ``canvas`` block. Saved history's canvas state uses it too (Saved
+    History PRD 3.4), so the two never drift apart."""
+    entry: dict[str, Any] = {
+        "width": scene.canvas_size.width(),
+        "height": scene.canvas_size.height(),
+        "dpi": scene.canvas_dpi,
+    }
+    if scene.background_color != QColor("white"):
+        # The canvas colour, written only when it is not the default white, so a file
+        # written before it was saved reads as white and format_version stays 1
+        entry["color"] = scene.background_color.name(QColor.NameFormat.HexArgb)
+    if scene.has_border:
+        # An absent block means no border, so a file written before the border existed
+        # reads correctly and format_version stays 1 (Navigation PRD 10.8).
+        entry["border"] = {
+            "width": scene.border_width,
+            "color": scene.border_color.name(QColor.NameFormat.HexArgb),
+            "style": scene.border_style.value,
+            "shadow": dict(scene.border_shadow),
+        }
+    return entry
+
+
+def layer_entry(layer: Layer) -> dict[str, Any]:
+    """One ``layers.json`` entry. Saved history's layer state is this entry without its
+    ``item_ids`` (Saved History PRD 4.5)."""
+    return {
+        "layer_id": layer.layer_id,
+        "name": layer.name,
+        "visible": layer.visible,
+        "locked": layer.locked,
+        "opacity": layer.opacity,
+        "blend_mode": layer.blend_mode,
+        "layer_type": layer.layer_type,
+        "item_ids": layer.item_ids,
+    }
+
+
 def save_project(
     scene: SnapScene,
     path: Path,
@@ -102,25 +141,8 @@ def save_project(
     manifest: dict[str, Any] = {
         "format_version": PROJECT_FORMAT_VERSION,
         "app_version": APP_VERSION,
-        "canvas": {
-            "width": scene.canvas_size.width(),
-            "height": scene.canvas_size.height(),
-            "dpi": scene.canvas_dpi,
-        },
+        "canvas": canvas_entry(scene),
     }
-    if scene.background_color != QColor("white"):
-        # The canvas colour, written only when it is not the default white, so a file
-        # written before it was saved reads as white and format_version stays 1
-        manifest["canvas"]["color"] = scene.background_color.name(QColor.NameFormat.HexArgb)
-    if scene.has_border:
-        # An absent block means no border, so a file written before the border existed
-        # reads correctly and format_version stays 1 (Navigation PRD 10.8).
-        manifest["canvas"]["border"] = {
-            "width": scene.border_width,
-            "color": scene.border_color.name(QColor.NameFormat.HexArgb),
-            "style": scene.border_style.value,
-            "shadow": dict(scene.border_shadow),
-        }
     if scene.guides:
         manifest["guides"] = [g.to_dict() for g in scene.guides]
     if library_metadata:
@@ -135,18 +157,7 @@ def save_project(
     items_data: list[dict[str, Any]] = []
 
     for layer in scene.layer_manager.layers:
-        layers_data.append(
-            {
-                "layer_id": layer.layer_id,
-                "name": layer.name,
-                "visible": layer.visible,
-                "locked": layer.locked,
-                "opacity": layer.opacity,
-                "blend_mode": layer.blend_mode,
-                "layer_type": layer.layer_type,
-                "item_ids": layer.item_ids,
-            }
-        )
+        layers_data.append(layer_entry(layer))
 
     # Serialize the top-level items; a group's entry carries its members
     for item in scene.annotation_items():

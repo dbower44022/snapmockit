@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QPointF
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 
 if TYPE_CHECKING:
     from snapmock.items.callout_item import CalloutItem
@@ -67,6 +68,9 @@ class MoveTailCommand(BaseCommand):
         except ValueError:
             pass
         self._item.tail_control_point = self._old_control_point
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

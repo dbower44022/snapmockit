@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
@@ -34,6 +35,9 @@ class AddItemCommand(BaseCommand):
         self._scene.removeItem(self._item)
         if self._scene.last_added_item is self._item:
             self._scene.last_added_item = None
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

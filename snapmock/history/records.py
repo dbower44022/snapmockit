@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 ObjectKind = Literal["item", "layer", "canvas", "guides"]
 OBJECT_KINDS: tuple[ObjectKind, ...] = ("item", "layer", "canvas", "guides")
@@ -34,6 +35,34 @@ def item_key(item_id: str) -> ObjectKey:
 
 def layer_key(layer_id: str) -> ObjectKey:
     return ("layer", layer_id)
+
+
+class _Item(Protocol):
+    @property
+    def item_id(self) -> str: ...
+
+    def parentItem(self) -> Any: ...  # noqa: N802
+
+
+def item_object(item: _Item) -> ObjectKey:
+    """The object an item belongs to: the item itself when it is top level, otherwise the
+    top-level group that holds it. A group's members are part of the group's state."""
+    top: Any = item
+    while True:
+        parent = top.parentItem()
+        if parent is None or not hasattr(parent, "item_id"):
+            return ("item", str(top.item_id))
+        top = parent
+
+
+def item_objects(items: Iterable[_Item]) -> list[ObjectKey]:
+    """:func:`item_object` of each item, each object once, in order."""
+    return unique(item_object(i) for i in items)
+
+
+def unique(keys: Iterable[ObjectKey]) -> list[ObjectKey]:
+    """*keys* with repeats removed, first occurrence kept."""
+    return list(dict.fromkeys(keys))
 
 
 def canonical_json(state: State) -> str:

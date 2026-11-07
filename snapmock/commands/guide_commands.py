@@ -5,6 +5,7 @@ from __future__ import annotations
 from snapmock.core.command_stack import BaseCommand
 from snapmock.core.guides import Guide
 from snapmock.core.scene import SnapScene
+from snapmock.history.records import GUIDES_KEY, ObjectKey
 
 _MOVE_GUIDE_MERGE_ID = 1005
 
@@ -19,6 +20,9 @@ class AddGuideCommand(BaseCommand):
 
     def undo(self) -> None:
         self._scene.remove_guide(self._guide)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [GUIDES_KEY]
 
     @property
     def description(self) -> str:
@@ -35,6 +39,9 @@ class RemoveGuideCommand(BaseCommand):
 
     def undo(self) -> None:
         self._scene.add_guide(self._guide)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [GUIDES_KEY]
 
     @property
     def description(self) -> str:
@@ -54,6 +61,9 @@ class MoveGuideCommand(BaseCommand):
 
     def undo(self) -> None:
         self._scene.replace_guide(self._new, self._old)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [GUIDES_KEY]
 
     @property
     def description(self) -> str:
@@ -85,6 +95,9 @@ class ChangeGuideCommand(BaseCommand):
     def undo(self) -> None:
         self._scene.replace_guide(self._new, self._old)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [GUIDES_KEY]
+
     @property
     def description(self) -> str:
         return self._description
@@ -100,6 +113,9 @@ class ClearGuidesCommand(BaseCommand):
 
     def undo(self) -> None:
         self._scene.set_guides(self._guides)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [GUIDES_KEY]
 
     @property
     def description(self) -> str:

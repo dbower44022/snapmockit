@@ -13,6 +13,7 @@ from PyQt6.QtCore import QRectF
 from PyQt6.QtGui import QImage
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 from snapmock.items.blur_item import BlurItem
 
 MaskState = tuple[QRectF, QImage | None]
@@ -46,6 +47,9 @@ class ModifyBlurMaskCommand(BaseCommand):
 
     def undo(self) -> None:
         self._apply(self._old)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

@@ -13,6 +13,7 @@ from typing import Any, Protocol, cast
 from PyQt6.QtCore import QLineF, QPointF
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 from snapmock.items.base_item import SnapGraphicsItem
 
 _GEOMETRY_MERGE_ID = 3010
@@ -72,6 +73,9 @@ class ModifyGeometryCommand(BaseCommand):
     def undo(self) -> None:
         setattr(self._item, self._property, copy_geometry(self._old))
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
+
     @property
     def description(self) -> str:
         return f"Edit {shape_name(self._item)} geometry"
@@ -124,6 +128,9 @@ class ResizeShapeCommand(BaseCommand):
         self._item.restore_shape_state(self._old_state)
         self._item.setPos(self._old_pos)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
+
     @property
     def description(self) -> str:
         return f"Resize {shape_name(self._item)}"
@@ -148,6 +155,9 @@ class InsertVertexCommand(BaseCommand):
     def undo(self) -> None:
         cast(_VertexItem, self._item).remove_vertex(self._index)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
+
     @property
     def description(self) -> str:
         return "Insert polygon vertex"
@@ -167,6 +177,9 @@ class RemoveVertexCommand(BaseCommand):
 
     def undo(self) -> None:
         cast(_VertexItem, self._item).insert_vertex(self._index, QPointF(self._position))
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

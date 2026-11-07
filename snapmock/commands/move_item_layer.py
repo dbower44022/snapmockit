@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_objects
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
@@ -45,6 +46,9 @@ class MoveItemToLayerCommand(BaseCommand):
             orig_layer = lm.layer_by_id(orig_id)
             if orig_layer is not None and item.item_id not in orig_layer.item_ids:
                 orig_layer.item_ids.append(item.item_id)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
 
     @property
     def description(self) -> str:

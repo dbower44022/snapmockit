@@ -5,6 +5,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QPointF
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_objects
 from snapmock.items.base_item import SnapGraphicsItem
 
 _MOVE_MERGE_ID = 1001
@@ -24,6 +25,9 @@ class MoveItemsCommand(BaseCommand):
     def undo(self) -> None:
         for item in self._items:
             item.moveBy(-self._delta.x(), -self._delta.y())
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
 
     @property
     def description(self) -> str:

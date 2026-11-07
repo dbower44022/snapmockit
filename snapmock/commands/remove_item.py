@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
@@ -30,6 +31,9 @@ class RemoveItemCommand(BaseCommand):
         layer = self._scene.layer_manager.layer_by_id(self._layer_id)
         if layer is not None and self._item.item_id not in layer.item_ids:
             layer.item_ids.append(self._item.item_id)
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return [item_object(self._item)]
 
     @property
     def description(self) -> str:

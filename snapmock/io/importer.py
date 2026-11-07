@@ -11,6 +11,7 @@ from PyQt6.QtGui import QPixmap
 from snapmock.commands.add_item import AddItemCommand
 from snapmock.commands.layer_commands import AddLayerCommand, CreateBackgroundLayerCommand
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_object, unique
 from snapmock.items.raster_region_item import RasterRegionItem
 
 if TYPE_CHECKING:
@@ -44,6 +45,9 @@ class _AddItemOnNewLayerCommand(BaseCommand):
         if self._add_item is not None:
             self._add_item.undo()
         self._add_layer.undo()
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return unique([*self._add_layer.touched_objects(), item_object(self._item)])
 
     @property
     def description(self) -> str:

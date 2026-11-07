@@ -9,6 +9,7 @@ from PyQt6.QtGui import QTransform
 
 from snapmock.commands.arrange_commands import apply_layer_z_values
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_key
 from snapmock.items.base_item import SnapGraphicsItem
 from snapmock.items.group_item import GroupItem
 
@@ -133,6 +134,13 @@ class GroupItemsCommand(BaseCommand):
         apply_layer_z_values(self._scene, self._layer_id)
         _select(self._selection, self._items)
 
+    def touched_objects(self) -> list[ObjectKey]:
+        # Named by their own ids: the members are top-level items on one side of the run
+        keys = [item_key(item.item_id) for item in self._items]
+        if self._group is not None:
+            keys.append(item_key(self._group.item_id))
+        return keys
+
     @property
     def description(self) -> str:
         return f"Group {len(self._items)} items"
@@ -214,6 +222,15 @@ class UngroupItemsCommand(BaseCommand):
                 layer.item_ids[:] = ids
             apply_layer_z_values(self._scene, layer_id)
         _select(self._selection, list(self._groups))
+
+    def touched_objects(self) -> list[ObjectKey]:
+        keys: list[ObjectKey] = []
+        for group in self._groups:
+            keys.append(item_key(group.item_id))
+            records = self._members.get(group.item_id)
+            members = [m for m, *_rest in records] if records is not None else group.members
+            keys.extend(item_key(member.item_id) for member in members)
+        return keys
 
     @property
     def description(self) -> str:

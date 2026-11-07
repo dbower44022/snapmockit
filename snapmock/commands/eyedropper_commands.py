@@ -12,6 +12,7 @@ from __future__ import annotations
 from PyQt6.QtGui import QColor
 
 from snapmock.core.command_stack import BaseCommand
+from snapmock.history.records import ObjectKey, item_objects
 from snapmock.items.base_item import SnapGraphicsItem
 
 
@@ -50,6 +51,9 @@ class ApplyEyedropperColorCommand(BaseCommand):
             old = self._old_values.get(item.item_id)
             if old is not None:
                 setattr(item, self._property_name, QColor(old))
+
+    def touched_objects(self) -> list[ObjectKey]:
+        return item_objects(self._items)
 
     @property
     def description(self) -> str:
