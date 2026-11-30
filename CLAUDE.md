@@ -4,6 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Operating mode:** DETAIL is this repository's project default (Doug's decision, 10-20-26). The modes are defined in `~/.claude/CLAUDE.md`.
 
+## Where this repository lives
+
+The working folder is in Dropbox; **git's database is not**. It lives at
+`~/.gitstore/Snagit_FOSS.git`, and the `.git` in this folder is a one-line pointer
+file, not a directory. Documents and screenshots reach the other machine through
+Dropbox with no commit; code is still committed and pushed as normal. Adopted
+11-29-26, after a Dropbox sync corrupted the databases of several repositories —
+one of them silently, for four months.
+
+- Feature branches go in a worktree under `~/work`, **never inside Dropbox**.
+- Before starting work here, run
+  `~/Dropbox/Projects/dev-environment/scripts/project-doctor.sh ~/Dropbox/Projects/Snagit_FOSS`
+- Never move a `.git` directory back inside Dropbox, and never mark anything
+  Dropbox-ignored that cannot be regenerated.
+- The arrangement in full, and what the failures cost:
+  `~/Dropbox/Projects/dev-environment/REPO-SETUP.md` and `INCIDENTS.md`.
+
 ## Project
 
 Snapmockit (named SnapMock until 09-14-26; the import package is still `snapmock`) — an open-source multi-platform screenshot annotation & UI mockup tool built with Python and PyQt6.
