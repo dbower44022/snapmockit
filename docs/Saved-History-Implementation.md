@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 09:57 · Revision 1.6
+Last Updated: 12-04-26 18:39 · Revision 1.7
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -15,7 +15,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Done | this commit |
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**; display check passed 12-04-26 (Section 7.3) | ccf2627 |
-| 6 | The history panel and selective undo | Done — **stop**, display check owed | this commit |
+| 6 | The history panel and selective undo | Done — **stop**; display check passed 12-04-26 (Section 8.3) | ef6e7d4 |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
 | 9 | Performance benchmarks for every limit of PRD Section 8 | Not started | |
@@ -191,6 +191,10 @@ One finding, not this work's: File > Open on a file the session restore had alre
 - **A selective undo with dependents is named "Undo Add Arrow and 1 Later Change".** Without dependents it is "Undo Add Arrow", as PRD 2.3 gives.
 - **Silence 4's message**: the General UI PRD 1.3 message, with the action "Undo This Change" and the requirement "a change not already undone by a later Undo This Change".
 
+### 8.3 The display check
+
+Passed on Doug's display on 12-04-26, from the runbook page "Saved History step 6 check" (artifact AuPwM7Rdk1x9Pv6z2ELZ5p), run at ef6e7d4: the panel and its thumbnails, click to move, Undo This Change alone and with a dependent change, the refusal, the flatten's warning mark, and the panel after a reopen. Doug: "everything ran well".
+
 ### 8.2 The suite
 
 At this commit: 2154 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. Ruff and mypy strict clean.
@@ -199,6 +203,7 @@ At this commit: 2154 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. 
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.7 | 12-04-26 18:39 | Claude (Claude Code) | Step 6's display check passed (Section 8.3). |
 | 1.6 | 12-04-26 09:57 | Claude (Claude Code) | Step 6 done: Section 8, the history panel, click to move, Undo This Change and the dependency rule, thumbnails, five decisions (one a departure from PRD 11 question 5). |
 | 1.5 | 12-04-26 09:44 | Claude (Claude Code) | Step 5's display check passed (Section 7.3); the Welcome panel finding it raised, fixed in 32ee0d3. |
 | 1.4 | 11-07-26 15:49 | Claude (Claude Code) | Step 5 done: Section 7, undo and redo by change record, two decisions, six older command defects found, the suite's known crash. |
