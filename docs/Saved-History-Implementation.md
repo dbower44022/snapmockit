@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 09:44 · Revision 1.5
+Last Updated: 12-04-26 09:57 · Revision 1.6
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -15,7 +15,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Done | this commit |
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**; display check passed 12-04-26 (Section 7.3) | ccf2627 |
-| 6 | The history panel and selective undo | Not started — **stop**, display check | |
+| 6 | The history panel and selective undo | Done — **stop**, display check owed | this commit |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
 | 9 | Performance benchmarks for every limit of PRD Section 8 | Not started | |
@@ -172,10 +172,34 @@ Passed on Doug's display on 12-04-26, from the runbook page "Saved History step 
 
 One finding, not this work's: File > Open on a file the session restore had already reopened left the Welcome panel showing. Fixed in 32ee0d3 (General UI PRD 2.73).
 
+## 8. What step 6 built
+
+- **`snapmock/ui/history_panel.py`**: `HistoryPanel`, a dock panel titled History. View > Show History Panel shows it, after Show Property Panel in the View menu. It sits in the right dock area below the Property panel and is hidden in the default layout, so View > Reset Layout hides it again. It follows the active document. It lists the current branch newest at the top: the redo changes, dimmed, then the current change, bold on the highlight colour, then the earlier changes down to "Start of history". Each row shows a thumbnail, the description, and the time for a change made today or the date (MM-DD-YY) for an earlier one. A sensitive change carries the style's warning mark in its thumbnail's corner and a tooltip saying its history can restore what it flattened or erased.
+- **Click to move** (PRD 2.2): undo or redo along the current branch until the clicked change is current. The rows are read from the recorder's in-memory index, so listing them never waits on the database. Navigation adds no change.
+- **Undo This Change** (PRD 2.3): the right-click menu on a change on the current line, except the base change. With dependent changes it reads "Undo This Change and 2 Later Changes…" and asks first, naming them. The command is a `RestoreStatesCommand` that puts each object back to its state before the first change of the group that touched it, pushed after the commands held in memory are released. It is recorded with kind `selective_undo` and the ids it undid, and Ctrl+Z brings the change back by the command's own undo.
+- **The dependency rule** (PRD 4.5): `dependent_changes` in `snapmock/history/restore.py`, transitive, over the objects each change recorded. `HistoryStore.touched_keys` reads them for the whole line in one query. Layer membership is no tie, because adding an item declares only the item and a layer's state has no member list.
+- **Thumbnails** (PRD 2.2, 11 question 5): the current change's thumbnail is drawn from the live scene once changes pause for 250 ms. Any other row's thumbnail is drawn when the row is in view, one at a time, by rebuilding that point in an off-screen scene from `HistoryStore.states_at`. A row scrolled away leaves the queue. Each is drawn at thumbnail size directly.
+- **The recorder** keeps each change's time, sensitive flag and undone ids in memory, read once at open with `HistoryStore.change_details`, beside the index step 5 added.
+- **`CommandStack.release_memory()`**: the public form of step 5's seam crossing, for the selective undo.
+- **Tests**: `tests/test_history/test_history_panel.py`, 19 tests. Acceptance criteria 9, 10 and 11, the PRD 2.3 example, cancelling the confirmation, the base and redo changes not offered, silence 4's refusal, the layer membership exception, selective undo after a reopen, thumbnails in memory only, and the View menu item.
+
+### 8.1 Decided in step 6
+
+- **Thumbnails are cached in the recorder's memory, not in the working copy.** PRD 11's question 5 draft answer said "cache in the working copy". The working copy is what packing copies into the `.smk` file, so a cache table there would reach every saved file unless it were stripped at each pack. PRD 2.2 says thumbnails are never stored in the file. The cost is that thumbnails are drawn again after a reopen. This is a departure, recorded for the PRD 1.1 change log.
+- **The current change is offered Undo This Change too.** PRD 2.3 says the item is offered "for changes that are before the current point". The current change is applied, like those before it, and only the redo changes are not. This is read as including the current change.
+- **"In the background" is read as "when idle".** A scene can be drawn only on the main thread. The live thumbnail waits for a 250 ms pause, and on-demand thumbnails are drawn one per event-loop turn.
+- **A selective undo with dependents is named "Undo Add Arrow and 1 Later Change".** Without dependents it is "Undo Add Arrow", as PRD 2.3 gives.
+- **Silence 4's message**: the General UI PRD 1.3 message, with the action "Undo This Change" and the requirement "a change not already undone by a later Undo This Change".
+
+### 8.2 The suite
+
+At this commit: 2154 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. Ruff and mypy strict clean.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.6 | 12-04-26 09:57 | Claude (Claude Code) | Step 6 done: Section 8, the history panel, click to move, Undo This Change and the dependency rule, thumbnails, five decisions (one a departure from PRD 11 question 5). |
 | 1.5 | 12-04-26 09:44 | Claude (Claude Code) | Step 5's display check passed (Section 7.3); the Welcome panel finding it raised, fixed in 32ee0d3. |
 | 1.4 | 11-07-26 15:49 | Claude (Claude Code) | Step 5 done: Section 7, undo and redo by change record, two decisions, six older command defects found, the suite's known crash. |
 | 1.3 | 11-07-26 15:25 | Claude (Claude Code) | Step 4 done: Section 6, recording, packing and the working copy, five silences decided, and the stop's sample file. |

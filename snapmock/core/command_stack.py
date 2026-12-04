@@ -254,6 +254,13 @@ class CommandStack(QObject):
         self._clean_index = 0
         self._emit_signals()
 
+    def release_memory(self) -> None:
+        """Drop the commands held in memory before a change that replaces scene objects
+        out of order, as a selective undo does (Saved History PRD 2.3): those commands
+        hold the old objects. Undo and redo go on through the change records."""
+        self._drop_all()
+        self._emit_signals()
+
     def mark_clean(self) -> None:
         """Mark the current position as the clean (saved) state."""
         self._clean_index = self._index

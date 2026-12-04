@@ -265,3 +265,22 @@ class RestoreStatesCommand(BaseCommand):
     @property
     def description(self) -> str:
         return self._description
+
+
+def dependent_changes(line: list[int], keys: dict[int, set[ObjectKey]]) -> list[int]:
+    """The dependent changes of ``line[0]`` among the later changes of *line* (PRD 4.5).
+
+    A later change depends on it when they share an object; the rule is transitive, so a
+    change sharing an object with a dependent change is dependent too. Layer membership
+    is no tie: a layer's state leaves its member list out, and adding an item declares
+    only the item."""
+    if not line:
+        return []
+    reached = set(keys.get(line[0], set()))
+    found: list[int] = []
+    for change_id in line[1:]:
+        touched = keys.get(change_id, set())
+        if touched & reached:
+            found.append(change_id)
+            reached |= touched
+    return found

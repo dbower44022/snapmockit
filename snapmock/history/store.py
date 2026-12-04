@@ -26,6 +26,7 @@ from snapmock.history.records import (
     ChangeKind,
     ChangeRecord,
     ObjectChange,
+    ObjectKey,
     ObjectKind,
     State,
     canonical_json,
@@ -387,6 +388,60 @@ class HistoryStore:
         return [
             (int(r[0]), None if r[1] is None else int(r[1]), str(r[2]), str(r[3])) for r in rows
         ]
+
+    def change_details(self) -> list[tuple[int, str, bool, tuple[int, ...]]]:
+        """Every change's id, time, sensitive flag and the changes it undid: what the
+        history panel shows beside the change index (PRD 2.2)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT change_id, created_at, sensitive, undoes FROM changes ORDER BY change_id"
+            ).fetchall()
+        return [
+            (int(r[0]), str(r[1]), bool(r[2]), tuple(int(v) for v in json.loads(r[3] or "[]")))
+            for r in rows
+        ]
+
+    def touched_keys(self, change_ids: Iterable[int]) -> dict[int, set[ObjectKey]]:
+        """The objects each of *change_ids* recorded: what the dependency rule compares
+        (PRD 4.5). One query, whatever the number of changes."""
+        ids = json.dumps([int(c) for c in change_ids])
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT change_id, object_kind, object_id FROM change_objects "
+                "WHERE change_id IN (SELECT value FROM json_each(?))",
+                (ids,),
+            ).fetchall()
+        found: dict[int, set[ObjectKey]] = {}
+        for change_id, kind, object_id in rows:
+            found.setdefault(int(change_id), set()).add((cast(ObjectKind, kind), str(object_id)))
+        return found
+
+    def states_at(self, change_id: int) -> list[tuple[ObjectKey, State]]:
+        """Every object that exists after *change_id*, in its state then: the newest state
+        of each object on the line from the base change (thumbnails, PRD 2.2)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "WITH RECURSIVE line(id, parent, depth) AS ("
+                " SELECT change_id, parent_id, 0 FROM changes WHERE change_id = ?"
+                " UNION ALL"
+                " SELECT c.change_id, c.parent_id, line.depth + 1 FROM changes c"
+                " JOIN line ON c.change_id = line.parent)"
+                " SELECT co.object_kind, co.object_id, s.json FROM line"
+                " JOIN change_objects co ON co.change_id = line.id"
+                " LEFT JOIN states s ON s.state_id = co.after_state"
+                " ORDER BY line.depth, co.rowid",
+                (change_id,),
+            ).fetchall()
+        seen: set[ObjectKey] = set()
+        states: list[tuple[ObjectKey, State]] = []
+        for kind, object_id, text in rows:
+            key: ObjectKey = (cast(ObjectKind, kind), str(object_id))
+            if key in seen:
+                continue
+            seen.add(key)
+            if text is not None:
+                states.append((key, json.loads(text)))
+        return states
 
     def change_count(self) -> int:
         with self._lock:

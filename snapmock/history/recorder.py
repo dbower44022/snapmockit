@@ -39,12 +39,14 @@ from snapmock.history.packing import archive_state_hash, extract_history, has_hi
 from snapmock.history.records import (
     CANVAS_KEY,
     GUIDES_KEY,
+    ChangeKind,
     ObjectChange,
     ObjectKey,
     State,
     canonical_json,
     item_key,
     layer_key,
+    now_iso,
     unique,
 )
 from snapmock.history.store import (
@@ -338,6 +340,13 @@ class Recorder(QObject):
         # and redo name and walk the history from these without waiting on the database
         self._info: dict[int, tuple[int | None, str, str]] = {}
         self._children: dict[int | None, list[int]] = {}
+        # Each change's time, sensitive flag and the changes a selective undo undid: what
+        # the history panel shows (PRD 2.2, 2.3); thumbnails, drawn for the panel, are
+        # kept here in memory only and never reach a file
+        self._when: dict[int, str] = {}
+        self._sensitive: set[int] = set()
+        self._undoes: dict[int, tuple[int, ...]] = {}
+        self.thumbnails: dict[int, QImage] = {}
         self._clean: int | None = None
         self._pending_keys: list[ObjectKey] = []
         self._document_id = ""
@@ -431,6 +440,7 @@ class Recorder(QObject):
                 matches = saved is not None and store.get_meta(META_SAVED_STATE_HASH) == file_hash
                 result["saved"] = saved if matches else None
                 result["changes"] = store.change_index()
+                result["details"] = store.change_details()
             except Exception:  # noqa: BLE001
                 log.exception("could not read the history of %s", path)
                 result = {"failed": True}
@@ -454,6 +464,8 @@ class Recorder(QObject):
         self._next_id = int(result["next_id"])
         for change_id, parent, description, kind in result["changes"]:
             self._note(change_id, parent, description, kind)
+        for change_id, created_at, sensitive, undoes in result.get("details", []):
+            self._detail(change_id, created_at, sensitive, undoes)
         saved = result["saved"]
         if saved is None:
             # Changed outside Snapmockit, or never saved here: a new base change records
@@ -516,6 +528,8 @@ class Recorder(QObject):
         self._current = change_id
         self._clean = change_id
         self._note(change_id, parent, BASE_DESCRIPTION, "base")
+        created_at = now_iso()
+        self._detail(change_id, created_at, False, ())
         self._keys[change_id] = keys
 
         def write() -> None:
@@ -525,7 +539,10 @@ class Recorder(QObject):
                 for kind, object_id in keys
                 if after[(kind, object_id)] is not None
             ]
-            store.add_change(parent, BASE_DESCRIPTION, "base", objects, change_id=change_id)
+            store.add_change(
+                parent, BASE_DESCRIPTION, "base", objects, created_at=created_at,
+                change_id=change_id,
+            )  # fmt: skip
             store.set_meta(META_CURRENT_CHANGE, str(change_id))
 
         WORKER.submit(write)
@@ -571,12 +588,26 @@ class Recorder(QObject):
         self._ids[command] = change_id
         self._keys[change_id] = keys
         description = command.description
-        self._note(change_id, parent, description, "edit")
+        # A selective undo pushed from the history panel says which changes it undoes
+        undoes = tuple(getattr(command, "undoes", ()))
+        kind: ChangeKind = "selective_undo" if undoes else "edit"
+        self._note(change_id, parent, description, kind)
         self._current = change_id
         sensitive = is_sensitive(command)
+        created_at = now_iso()
+        self._detail(change_id, created_at, sensitive, undoes)
         WORKER.submit(
             lambda: self._write_change(
-                change_id, parent, description, sensitive, keys, before, after
+                change_id,
+                parent,
+                description,
+                sensitive,
+                keys,
+                before,
+                after,
+                kind=kind,
+                undoes=undoes,
+                created_at=created_at,
             )  # fmt: skip
         )
 
@@ -606,6 +637,15 @@ class Recorder(QObject):
         if known is None:
             self._children.setdefault(parent, []).append(change_id)
 
+    def _detail(
+        self, change_id: int, created_at: str, sensitive: bool, undoes: tuple[int, ...]
+    ) -> None:
+        self._when[change_id] = created_at
+        if sensitive:
+            self._sensitive.add(change_id)
+        if undoes:
+            self._undoes[change_id] = tuple(undoes)
+
     def _parent(self, change_id: int) -> int | None:
         info = self._info.get(change_id)
         return None if info is None else info[0]
@@ -632,6 +672,83 @@ class Recorder(QObject):
             change_id = self._parent(change_id)
         line.reverse()
         return line
+
+    def redo_line(self) -> list[int]:
+        """The changes Redo reaches from the current one, nearest first (PRD 2.2)."""
+        line: list[int] = []
+        change_id = self.newest_child(self._current)
+        while change_id is not None:
+            line.append(change_id)
+            change_id = self.newest_child(change_id)
+        return line
+
+    @property
+    def loaded(self) -> bool:
+        """The file's history has been read; until then the panel has nothing to list."""
+        return self._load_finished and not self._closed
+
+    def created_at(self, change_id: int) -> str:
+        return self._when.get(change_id, "")
+
+    def is_sensitive_change(self, change_id: int) -> bool:
+        return change_id in self._sensitive
+
+    def undone_later(self, change_id: int) -> bool:
+        """A selective undo after *change_id*, on the line to the current change, already
+        undid it (kickoff silence 4: Undo This Change is then refused)."""
+        line = self.current_line()
+        if change_id not in line:
+            return False
+        later = line[line.index(change_id) + 1 :]
+        return any(change_id in self._undoes.get(c, ()) for c in later)
+
+    def dependents(self, change_id: int) -> list[int]:
+        """The dependent changes of *change_id* on the current line (PRD 4.5)."""
+        from snapmock.history.restore import dependent_changes
+
+        self.flush()
+        line = self.current_line()
+        if change_id not in line:
+            return []
+        later = line[line.index(change_id) :]
+        keys = self._require_store().touched_keys(later)
+        return dependent_changes(later, keys)
+
+    def selective_undo(self, change_id: int, dependents: list[int]) -> BaseCommand | None:
+        """The command that undoes *change_id* and *dependents* as one new change (PRD
+        2.3): each object goes back to its state before the first of them that touched
+        it. Push it after the commands held in memory are released."""
+        from snapmock.history.restore import RestoreStatesCommand
+
+        self.flush()
+        store = self._require_store()
+        group = [change_id, *dependents]
+        first_before: dict[ObjectKey, State | None] = {}
+        for member in group:
+            for obj in store.change_objects(member):
+                first_before.setdefault(obj.key, obj.before)
+        if not first_before:
+            return None
+        objects = [
+            ObjectChange(key[0], key[1], before, store.latest_state(key[0], key[1],
+                                                                    self._current)[1])
+            for key, before in first_before.items()
+        ]  # fmt: skip
+        description = f"Undo {self.description_of(change_id)}"
+        if dependents:
+            count = len(dependents)
+            description += f" and {count} Later Change{'s' if count != 1 else ''}"
+        return RestoreStatesCommand(
+            self._scene, objects, description, store.tile_image, undoes=tuple(group)
+        )
+
+    def states_at(self, change_id: int) -> list[tuple[ObjectKey, State]]:
+        """Every object after *change_id*, to rebuild that point off screen (thumbnails)."""
+        self.flush()
+        return self._require_store().states_at(change_id)
+
+    def tile_image(self, digest: str) -> QImage | None:
+        return self._require_store().tile_image(digest)
 
     # ---- undo and redo by change record (PRD 4.4) ----
 
@@ -740,6 +857,10 @@ class Recorder(QObject):
         keys: list[ObjectKey],
         before: dict[ObjectKey, Any],
         after: dict[ObjectKey, Any],
+        *,
+        kind: ChangeKind = "edit",
+        undoes: tuple[int, ...] = (),
+        created_at: str | None = None,
     ) -> None:
         store = self._require_store()
         objects: list[ObjectChange] = []
@@ -750,8 +871,9 @@ class Recorder(QObject):
                 continue
             objects.append(ObjectChange(key[0], key[1], old, new))
         store.add_change(
-            parent, description, "edit", objects, sensitive=sensitive, change_id=change_id
-        )
+            parent, description, kind, objects, sensitive=sensitive, undoes=undoes,
+            created_at=created_at, change_id=change_id,
+        )  # fmt: skip
         store.set_meta(META_CURRENT_CHANGE, str(change_id))
 
     def _write_update(

@@ -137,6 +137,7 @@ from snapmock.ui.accessibility import apply_default_names, set_tab_order
 from snapmock.ui.color_picker import ColorPicker
 from snapmock.ui.document_tabs import DocumentTabs
 from snapmock.ui.export_dialog import ExportDialog
+from snapmock.ui.history_panel import HistoryPanel
 from snapmock.ui.icons import apply_action_icons, apply_menu_bar_icons, apply_tool_action_icons
 from snapmock.ui.layer_panel import LayerPanel
 from snapmock.ui.library_panel import LibraryPanel
@@ -366,6 +367,13 @@ class MainWindow(QMainWindow):
         self._property_panel.set_view(self._view)
         self._load_tool_session()
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._property_panel)
+
+        # Saved History PRD 2.2: on the right with Layers and Properties, shown from the
+        # View menu; hidden in the default layout
+        self._history_panel = HistoryPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._history_panel)
+        self._history_panel.hide()
+        self._history_panel.set_document(self._documents.active)
 
         self._library_panel = LibraryPanel(self._library, self._settings, self)
         self._library_panel.set_is_open_provider(
@@ -1078,6 +1086,11 @@ class MainWindow(QMainWindow):
         if property_toggle is not None:
             property_toggle.setText("Show &Property Panel")
             view_menu.addAction(property_toggle)
+
+        history_toggle = self._history_panel.toggleViewAction()
+        if history_toggle is not None:
+            history_toggle.setText("Show &History Panel")
+            view_menu.addAction(history_toggle)
 
         library_toggle = self._library_panel.toggleViewAction()
         if library_toggle is not None:
@@ -4641,6 +4654,8 @@ class MainWindow(QMainWindow):
             self._property_panel.set_view(doc.view)
         if hasattr(self, "_status_bar"):
             self._status_bar.set_document(doc)
+        if hasattr(self, "_history_panel"):
+            self._history_panel.set_document(doc)
         if hasattr(self, "_main_toolbar"):
             self._main_toolbar.set_view(doc.view)
             self._main_toolbar.set_selection_manager(doc.selection_manager)
