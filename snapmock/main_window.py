@@ -2159,6 +2159,9 @@ class MainWindow(QMainWindow):
         existing = self._documents.find_by_path(path)
         if existing is not None:
             self._documents.set_active(existing)
+            # Already active: no change signal reaches the tabs, so leave the Welcome
+            # panel here (General UI PRD 16, opening a document returns to the canvas)
+            self.hide_welcome()
             return existing
         try:
             if path.suffix.lower() == SNAGIT_EXTENSION:

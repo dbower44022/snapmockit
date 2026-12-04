@@ -219,3 +219,20 @@ class TestRoutes:
         window._file_new()  # noqa: SLF001
         assert not window.welcome_is_showing()
         assert window._tabs.stack.currentWidget() is window.view  # noqa: SLF001
+
+    def test_opening_the_already_active_file_leaves_the_panel(
+        self, qtbot: QtBot, tmp_path: Path
+    ) -> None:
+        """A file restored from the last session sits behind the panel; File > Open
+        on that same file must show it (found 12-04-26)."""
+        from snapmock.core.scene import SnapScene
+        from snapmock.io.project_serializer import save_project
+
+        path = tmp_path / "restored.smk"
+        save_project(SnapScene(400, 300), path)
+        window = _window(qtbot)
+        doc = window._open_project(path)  # noqa: SLF001
+        window.show_welcome()
+        assert window._open_project(path) is doc  # noqa: SLF001
+        assert not window.welcome_is_showing()
+        assert window._tabs.stack.currentWidget() is window.view  # noqa: SLF001

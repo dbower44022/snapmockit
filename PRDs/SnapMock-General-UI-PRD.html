@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>General User Interface</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 2.72</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 2.73</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Main window · Menus · Toolbars · Canvas · Layer panel · Property panel · Status bar · Context menus · Dialogs · Shortcuts · Theming · Accessibility · First run</dd>
-    <dt>Document version</dt><dd>2.72</dd>
-    <dt>Last Updated</dt>    <dd>11-07-26 01:21</dd>
+    <dt>Document version</dt><dd>2.73</dd>
+    <dt>Last Updated</dt>    <dd>12-04-26 01:02</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>2.73</td>
+        <td class="nowrap">12-04-26 01:02</td>
+        <td>Doug Bower</td>
+        <td><strong>16</strong>: no requirement changes. A defect fixed against the 09-10-26 01:30 change-log row (&ldquo;opening or activating a document &hellip; returns to the canvas&rdquo;): File &gt; Open on the file that is already the active tab left the Welcome panel showing, because no change of active document was signalled. Found on Doug's display on 12-04-26, during the Saved History step 5 check: the session restore had reopened the file behind the panel. Fixed in <code>snapmock/main_window.py</code> (<code>_open_project</code> leaves the panel when the file is already open); test in <code>tests/test_welcome_panel.py</code>.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>2.72</td>
         <td class="nowrap">11-07-26 01:21</td>
@@ -661,6 +668,7 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr><td class="nowrap">12-04-26 01:02</td><td>16</td><td>Fixed</td><td><strong>Fixed</strong> (12-04-26; the 2.73 revision row): opening a file that is already the active tab, by File &gt; Open, Open Recent, the Library or the command line, now leaves the Welcome panel and shows the canvas.</td></tr>
       <tr><td class="nowrap">11-07-26 01:21</td><td>6.2</td><td>Decision / Changed</td><td><strong>Decision</strong> (11-07-26, Doug's option A; the 2.72 revision row): pasted or imported pixels never land on the Background layer; with it active they go on the layer above, made if needed, which becomes active, so they can be moved.</td></tr>
       <tr><td class="nowrap">11-06-26 16:43</td><td>3.1</td><td>Verified</td><td><strong>Verified</strong> (11-04-26, Doug's display): Export Quick's pasted path, unquoted and containing spaces, is read by Claude Code as one path; the quoting fallback of the 10-30-26 row is not needed. Built in 3497eea; released in v1.6.0 on 11-05-26.</td></tr>
       <tr><td class="nowrap">11-05-26 12:13</td><td>3.8</td><td>Changed</td><td>Check for Updates inside a Flatpak: a newer release names <code>flatpak update</code> and the desktop's software updater, and the README's one-time command where neither finds it, in place of downloading the bundle (2.50). Follows Flatpak repository decision 5.</td></tr>
