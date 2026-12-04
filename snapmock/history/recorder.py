@@ -57,6 +57,7 @@ from snapmock.history.store import (
     META_OWNER_PID,
     META_SAVED_CHANGE,
     META_SAVED_STATE_HASH,
+    META_SENSITIVE_SUPPRESSED,
     HistoryStore,
     new_document_id,
 )
@@ -347,6 +348,7 @@ class Recorder(QObject):
         self._sensitive: set[int] = set()
         self._undoes: dict[int, tuple[int, ...]] = {}
         self.thumbnails: dict[int, QImage] = {}
+        self._suppressed_through = 0
         self._clean: int | None = None
         self._pending_keys: list[ObjectKey] = []
         self._document_id = ""
@@ -441,6 +443,7 @@ class Recorder(QObject):
                 result["saved"] = saved if matches else None
                 result["changes"] = store.change_index()
                 result["details"] = store.change_details()
+                result["suppressed"] = store.get_meta_int(META_SENSITIVE_SUPPRESSED) or 0
             except Exception:  # noqa: BLE001
                 log.exception("could not read the history of %s", path)
                 result = {"failed": True}
@@ -466,6 +469,7 @@ class Recorder(QObject):
             self._note(change_id, parent, description, kind)
         for change_id, created_at, sensitive, undoes in result.get("details", []):
             self._detail(change_id, created_at, sensitive, undoes)
+        self._suppressed_through = int(result.get("suppressed", 0))
         saved = result["saved"]
         if saved is None:
             # Changed outside Snapmockit, or never saved here: a new base change records
@@ -749,6 +753,83 @@ class Recorder(QObject):
 
     def tile_image(self, digest: str) -> QImage | None:
         return self._require_store().tile_image(digest)
+
+    # ---- privacy (PRD 2.4, 2.5, 2.7) ----
+
+    def change_count(self) -> int:
+        """The changes on the current branch up to the current one, the base change not
+        counted: the history indicator's number (PRD 2.4)."""
+        return max(0, len(self.current_line()) - 1) if self.loaded else 0
+
+    def removable_count(self) -> int:
+        """Every change Clear History removes, on any branch, the base change not counted."""
+        return max(0, len(self._info) - 1) if self.loaded else 0
+
+    def branch_is_sensitive(self) -> bool:
+        """The current branch, redo changes included, holds a sensitive change (PRD 2.4)."""
+        return any(c in self._sensitive for c in (*self.current_line(), *self.redo_line()))
+
+    def needs_sensitive_prompt(self) -> bool:
+        """The history holds a sensitive change that "Don't Ask Again" does not cover:
+        one newer than the newest sensitive change when it was chosen (PRD 2.7)."""
+        self.ensure_loaded()
+        return any(c > self._suppressed_through for c in self._sensitive)
+
+    def suppress_sensitive_prompt(self) -> None:
+        """Don't Ask Again for This File: covers the sensitive changes that exist now."""
+        self.ensure_loaded()
+        self._suppressed_through = max(self._sensitive, default=0)
+        value = str(self._suppressed_through)
+        WORKER.submit(lambda: self._require_store().set_meta(META_SENSITIVE_SUPPRESSED, value))
+
+    def sensitive_cut_point(self) -> int | None:
+        """Where Remove History Before the Flatten cuts: the newest sensitive change on the
+        line to the current change, or the current change when the sensitive changes are
+        all on abandoned branches or undone (decided in step 7)."""
+        line = self.current_line()
+        found = [c for c in line if c in self._sensitive]
+        return found[-1] if found else self._current
+
+    def remove_before_sensitive(self) -> None:
+        """Remove History Before the Flatten (PRD 2.7)."""
+        cut = self.sensitive_cut_point()
+        if cut is not None:
+            self.cut_at(cut, keep_later=True)
+
+    def clear_history(self) -> None:
+        """File > Clear History (PRD 2.5): the current state becomes the only change."""
+        if self._current is not None:
+            self.cut_at(self._current, keep_later=False)
+
+    def cut_at(self, change_id: int, *, keep_later: bool) -> None:
+        """Make *change_id* the base change and delete what comes before it, in the
+        working copy now; the file follows at the next save. The commands held in memory
+        are released, since their changes may be gone."""
+        self.flush()
+        stack = self._scene.command_stack
+        if stack.recorder is self:
+            stack.release_memory()
+        store = self._require_store()
+        store.cut_at(change_id, BASE_DESCRIPTION, keep_later=keep_later)
+        self._info.clear()
+        self._children.clear()
+        self._when.clear()
+        self._sensitive.clear()
+        self._undoes.clear()
+        self._keys.clear()
+        self._model.clear()
+        for found, parent, description, kind in store.change_index():
+            self._note(found, parent, description, kind)
+        for found, created_at, sensitive, undoes in store.change_details():
+            self._detail(found, created_at, sensitive, undoes)
+        self.thumbnails = {k: v for k, v in self.thumbnails.items() if k in self._info}
+        # The file still holds the old history until the next save, so the document is
+        # unsaved whether or not its saved change survived the cut
+        self._clean = None
+        self._current = change_id if self._current not in self._info else self._current
+        self._write_current()
+        if stack.recorder is self:
+            stack.refresh()
 
     # ---- undo and redo by change record (PRD 4.4) ----
 

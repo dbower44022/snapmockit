@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 18:39 · Revision 1.7
+Last Updated: 12-04-26 18:51 · Revision 1.8
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -16,7 +16,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**; display check passed 12-04-26 (Section 7.3) | ccf2627 |
 | 6 | The history panel and selective undo | Done — **stop**; display check passed 12-04-26 (Section 8.3) | ef6e7d4 |
-| 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
+| 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | In progress: Section 9; Save As waits on a decision (9.2) | this commit |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
 | 9 | Performance benchmarks for every limit of PRD Section 8 | Not started | |
 | 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82 if needed, these notes complete, the display checklist runbook | Not started — **stop** | |
@@ -191,18 +191,39 @@ One finding, not this work's: File > Open on a file the session restore had alre
 - **A selective undo with dependents is named "Undo Add Arrow and 1 Later Change".** Without dependents it is "Undo Add Arrow", as PRD 2.3 gives.
 - **Silence 4's message**: the General UI PRD 1.3 message, with the action "Undo This Change" and the requirement "a change not already undone by a later Undo This Change".
 
+### 8.2 The suite
+
+At this commit: 2154 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. Ruff and mypy strict clean.
+
 ### 8.3 The display check
 
 Passed on Doug's display on 12-04-26, from the runbook page "Saved History step 6 check" (artifact AuPwM7Rdk1x9Pv6z2ELZ5p), run at ef6e7d4: the panel and its thumbnails, click to move, Undo This Change alone and with a dependent change, the refusal, the flatten's warning mark, and the panel after a reopen. Doug: "everything ran well".
 
-### 8.2 The suite
+## 9. What step 7 built
 
-At this commit: 2154 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. Ruff and mypy strict clean.
+- **The history indicator** (PRD 2.4): a zone of the status bar, between the canvas size and the zoom level. It reads "History: none", "History: 1 change" or "History: 42 changes", counting the changes on the line to the current one, the base change not counted. When the current branch, redo changes included, holds a sensitive change, it carries the style's warning icon and the tooltip "This file's history can restore content that was flattened or erased." A click shows the History panel.
+- **File > Clear History...** (PRD 2.5), after Save As. It asks "Remove all 42 changes from this document's history? Undo will not be able to go back past this point. This cannot be undone.", with Clear History and Cancel, Cancel the default. With nothing to remove it shows the General UI PRD 1.3 message "Clear History needs a history with changes to remove."
+- **The cut**: `HistoryStore.cut_at` makes one change the base change, from the full state after it, deletes the changes before it and every branch that does not start after it (and, for Clear History, the changes after it), deletes unused states and tiles, and compacts the file. `Recorder.cut_at` does it in the working copy, releases the commands held in memory and reloads its index.
+- **The flatten and erase warning** (PRD 2.7), before every File > Save, and Save As to a `.smk` file, of a document whose history holds a sensitive change not covered by Don't Ask Again. The three choices are Keep History, Remove History Before the Flatten, and Don't Ask Again for This File. "Don't Ask Again" stores the newest sensitive change's id in `sensitive_prompt_suppressed_through`, so it lasts in the file. Autosave and library write-back never call it.
+- **Tests**: `tests/test_history/test_privacy.py`, 11 tests. Acceptance criteria 12, 13, 14 (autosave), and 16, with the raw-bytes checks.
+
+### 9.1 Decided in step 7
+
+- **Clear History counts every change it removes**, on every branch, which can be more than the indicator's count of the current branch. The message names what is lost, so it counts all of it.
+- **After a cut the document is unsaved**, even when its saved change survives: the file still holds the old history until the next save.
+- **The warning has a fourth button, Cancel**, and closing the question cancels the save. PRD 2.7 names three choices and is silent on closing the question; a save that goes ahead after the user closed the question would write the history they were warned about.
+- **Where Remove History Before the Flatten cuts**: at the newest sensitive change on the line to the current change. When every sensitive change is undone or on an abandoned branch, the cut is at the current change, so the abandoned branches go too.
+- **The raw-bytes tests look for a 128-byte piece of each tile**, not the whole tile. SQLite splits a long value across pages, so a whole tile is never found in the raw bytes even when it is present; the first version of the test passed for that reason, not because the content was gone.
+
+### 9.2 Waiting on Doug's decision: Save As with Include History unchecked
+
+Save As binds the open document to the new file. The next File > Save, or the autosave two minutes later, packs the document's full working copy into that file, so the history the user chose to leave out would reach it after all. Save As, the Include History checkbox, Save As on a library file and Library Export in the project format wait on this decision.
 
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.8 | 12-04-26 18:51 | Claude (Claude Code) | Step 7 in progress: Section 9, the indicator, Clear History, the save warning and its raw-bytes tests; Save As waits on a decision (9.2). Section 8.2 moved before 8.3. |
 | 1.7 | 12-04-26 18:39 | Claude (Claude Code) | Step 6's display check passed (Section 8.3). |
 | 1.6 | 12-04-26 09:57 | Claude (Claude Code) | Step 6 done: Section 8, the history panel, click to move, Undo This Change and the dependency rule, thumbnails, five decisions (one a departure from PRD 11 question 5). |
 | 1.5 | 12-04-26 09:44 | Claude (Claude Code) | Step 5's display check passed (Section 7.3); the Welcome panel finding it raised, fixed in 32ee0d3. |

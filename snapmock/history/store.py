@@ -480,6 +480,57 @@ class HistoryStore:
         with self._lock:
             return int(self._scalar("SELECT COUNT(*) FROM states") or 0)
 
+    def descendants(self, change_id: int) -> list[int]:
+        """Every change made after *change_id* on any branch that starts from it."""
+        with self._lock:
+            rows = self._conn.execute(
+                "WITH RECURSIVE below(id) AS ("
+                " SELECT change_id FROM changes WHERE parent_id = ?"
+                " UNION ALL"
+                " SELECT c.change_id FROM changes c JOIN below ON c.parent_id = below.id)"
+                " SELECT id FROM below",
+                (change_id,),
+            ).fetchall()
+        return [int(r[0]) for r in rows]
+
+    def cut_at(self, change_id: int, description: str, *, keep_later: bool = True) -> None:
+        """Make *change_id* the base change and delete everything before it (PRD 2.5, 2.7).
+
+        The state after *change_id* becomes the new base change's after states. Every
+        change before it, and every branch that does not start after it, is deleted; with
+        *keep_later* False the changes after it go too (Clear History). Unused states and
+        tiles are then deleted and the file compacted, so with ``secure_delete`` on, the
+        removed content cannot be read from the raw bytes (PRD 3.3)."""
+        states = self.states_at(change_id)
+        keep = {change_id, *(self.descendants(change_id) if keep_later else ())}
+        keep_json = json.dumps(sorted(keep))
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM change_objects WHERE change_id = ?", (change_id,))
+            self._conn.execute(
+                "DELETE FROM change_objects WHERE change_id NOT IN "
+                "(SELECT value FROM json_each(?))",
+                (keep_json,),
+            )
+            # The cut point loses its parent first, so no kept change points at one gone
+            self._conn.execute(
+                "UPDATE changes SET parent_id = NULL, kind = 'base', description = ?, "
+                "undoes = NULL, sensitive = 0 WHERE change_id = ?",
+                (description, change_id),
+            )
+            self._conn.execute(
+                "DELETE FROM changes WHERE change_id NOT IN (SELECT value FROM json_each(?))",
+                (keep_json,),
+            )
+            for (kind, object_id), state in states:
+                self._insert_object(change_id, ObjectChange(kind, object_id, None, state))
+            saved = self._scalar("SELECT value FROM meta WHERE key = ?", (META_SAVED_CHANGE,))
+            if saved and int(saved) not in keep:
+                self._conn.execute(
+                    "UPDATE meta SET value = '' WHERE key = ?", (META_SAVED_CHANGE,)
+                )
+        self.collect_garbage()
+        self.compact()
+
     def collect_garbage(self) -> None:
         """Delete every state no change object uses, then every tile no state uses."""
         with self._lock, self._conn:

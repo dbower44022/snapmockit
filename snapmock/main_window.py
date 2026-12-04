@@ -399,6 +399,7 @@ class MainWindow(QMainWindow):
 
         self._status_bar = SnapStatusBar(first)
         self.setStatusBar(self._status_bar)
+        self._status_bar.history_clicked.connect(self._show_history_panel)
         self._status_bar.setVisible(self._settings.status_bar_visible())
         self._configure_view(first.view)
 
@@ -835,6 +836,10 @@ class MainWindow(QMainWindow):
         if save_as_action is not None:
             save_as_action.setShortcut(QKeySequence(SHORTCUTS["file.save_as"]))
             save_as_action.triggered.connect(self._file_save_as)
+
+        clear_history_action = file_menu.addAction("Clear &History...")
+        if clear_history_action is not None:
+            clear_history_action.triggered.connect(self._file_clear_history)
 
         file_menu.addSeparator()
 
@@ -2260,6 +2265,10 @@ class MainWindow(QMainWindow):
         self._status_bar.set_hint(f"Saved copy to {path.name}")
 
     def _save_to(self, path: Path) -> None:
+        if path.suffix.lower() != SNAGIT_EXTENSION and not self._check_sensitive_history(
+            self._active_document
+        ):
+            return
         try:
             if path.suffix.lower() == SNAGIT_EXTENSION:
                 warnings = save_snagx(self._scene, path)
@@ -2283,6 +2292,85 @@ class MainWindow(QMainWindow):
         self._scene.command_stack.mark_clean()
         self._add_recent_file(path)
         self._update_title()
+
+    # ---- saved history privacy (Saved History PRD 2.4, 2.5, 2.7) ----
+
+    SENSITIVE_KEEP = "Keep History"
+    SENSITIVE_REMOVE = "Remove History Before the Flatten"
+    SENSITIVE_SUPPRESS = "Don't Ask Again for This File"
+
+    def _show_history_panel(self) -> None:
+        """The history indicator's click: show the History panel (PRD 2.4)."""
+        self._history_panel.show()
+        self._history_panel.raise_()
+
+    def _file_clear_history(self) -> None:
+        """File > Clear History (PRD 2.5): the current state becomes the only change."""
+        recorder = self._active_document.history
+        recorder.ensure_loaded()
+        count = recorder.removable_count()
+        if not self._require("Clear History", (count > 0, "a history with changes to remove")):
+            return
+        if not self._confirm_clear_history(count):
+            return
+        recorder.clear_history()
+        self._update_title()
+
+    def _confirm_clear_history(self, count: int) -> bool:
+        noun = "change" if count == 1 else "changes"
+        all_word = "the" if count == 1 else "all"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Clear History")
+        box.setText(
+            f"Remove {all_word} {count} {noun} from this document's history? Undo will not be "
+            "able to go back past this point. This cannot be undone."
+        )
+        clear = box.addButton("Clear History", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() is clear
+
+    def _check_sensitive_history(self, doc: Document) -> bool:
+        """The flatten and erase warning before an explicit save (PRD 2.7). Gives False
+        when the user closes the question, which cancels the save."""
+        recorder = doc.history
+        if recorder.closed or not recorder.needs_sensitive_prompt():
+            return True
+        choice = self._ask_sensitive_history()
+        if choice == self.SENSITIVE_REMOVE:
+            recorder.remove_before_sensitive()
+        elif choice == self.SENSITIVE_SUPPRESS:
+            recorder.suppress_sensitive_prompt()
+        elif choice != self.SENSITIVE_KEEP:
+            return False
+        return True
+
+    def _ask_sensitive_history(self) -> str | None:
+        """The question of PRD 2.7: one of the three choices, or None when closed."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Save")
+        box.setText(
+            "This file's history can restore content you flattened or erased. Anyone you "
+            "send the file to could undo it."
+        )
+        keep = box.addButton(self.SENSITIVE_KEEP, QMessageBox.ButtonRole.AcceptRole)
+        remove = box.addButton(self.SENSITIVE_REMOVE, QMessageBox.ButtonRole.DestructiveRole)
+        suppress = box.addButton(self.SENSITIVE_SUPPRESS, QMessageBox.ButtonRole.YesRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(keep)
+        box.exec()
+        clicked = box.clickedButton()
+        for button, name in (
+            (keep, self.SENSITIVE_KEEP),
+            (remove, self.SENSITIVE_REMOVE),
+            (suppress, self.SENSITIVE_SUPPRESS),
+        ):
+            if clicked is button:
+                return name
+        return None
 
     def _file_import_image(self) -> bool:
         """Import an image file into the scene; True when one was imported."""
