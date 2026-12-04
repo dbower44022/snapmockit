@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 11-07-26 15:49 · Revision 1.4
+Last Updated: 12-04-26 09:44 · Revision 1.5
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -14,7 +14,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 2 | The store: `history/records.py`, `history/tiles.py`, `history/store.py` | Done | this commit |
 | 3 | `BaseCommand.touched_objects()` on every document command class; the undeclared-change test | Done | this commit |
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
-| 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**, display check owed | this commit |
+| 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**; display check passed 12-04-26 (Section 7.3) | ccf2627 |
 | 6 | The history panel and selective undo | Not started — **stop**, display check | |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Not started | |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
@@ -166,10 +166,17 @@ Also found, not fixed: the command's own undo of Remove Guide appends the guide 
 
 The first full run crashed in `_SizeWorker.run` (`snapmock/ui/library_panel.py`), a daemon thread emitting after its owner was deleted. That crash was first seen 09-25-26 in the item lock work, passed on a rerun then, and was never fixed; it is not this work's. The rerun at this commit: 2134 passed, 14 skipped, 2 deselected, in 7 minutes 16 seconds. Ruff and mypy strict clean.
 
+### 7.3 The display check
+
+Passed on Doug's display on 12-04-26, from the runbook page "Saved History step 5 check" (artifact 16Mu6PYEdYBnyrVxrXURWx), run at f84a990. After a quit and a reopen, Edit read Undo Add EllipseItem and was not greyed out; Ctrl+Z undid both shapes drawn in the earlier session and Ctrl+Shift+Z redid them; the title's `*` went when the document came back to its saved change; quitting with an undo past that change brought the Unsaved Changes dialog.
+
+One finding, not this work's: File > Open on a file the session restore had already reopened left the Welcome panel showing. Fixed in 32ee0d3 (General UI PRD 2.73).
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.5 | 12-04-26 09:44 | Claude (Claude Code) | Step 5's display check passed (Section 7.3); the Welcome panel finding it raised, fixed in 32ee0d3. |
 | 1.4 | 11-07-26 15:49 | Claude (Claude Code) | Step 5 done: Section 7, undo and redo by change record, two decisions, six older command defects found, the suite's known crash. |
 | 1.3 | 11-07-26 15:25 | Claude (Claude Code) | Step 4 done: Section 6, recording, packing and the working copy, five silences decided, and the stop's sample file. |
 | 1.2 | 11-07-26 15:09 | Claude (Claude Code) | Step 3 done: Section 5, every command's declaration and its test, and the source of before states decided for step 4. |
