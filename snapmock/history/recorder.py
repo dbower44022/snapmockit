@@ -31,7 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QImage, QPixmap
 
 from snapmock.history import store as store_module
@@ -349,6 +349,7 @@ class Recorder(QObject):
         self._undoes: dict[int, tuple[int, ...]] = {}
         self.thumbnails: dict[int, QImage] = {}
         self._suppressed_through = 0
+        self._pending_load: Callable[[], None] | None = None
         # Save As with Include History unchecked (step 7, decision B): the change the
         # bound file's history starts at, and the newest change id at that moment
         self._floor: tuple[int, int] | None = None
@@ -387,7 +388,6 @@ class Recorder(QObject):
 
                 manifest = json.loads(zf.read("manifest.json"))
                 carried = has_history(zf)
-                file_hash = archive_state_hash(zf) if carried else ""
         except (OSError, zipfile.BadZipFile, KeyError, ValueError):
             return cls.for_new_document(scene, document_path=path)
         if not isinstance(manifest, dict):
@@ -403,7 +403,7 @@ class Recorder(QObject):
             return recorder
         recorder = cls(scene)
         recorder._document_id = document_id or ""
-        recorder._start_from_file(path, file_hash)
+        recorder._start_from_file(path)
         recorder._attach()
         return recorder
 
@@ -448,12 +448,16 @@ class Recorder(QObject):
         self._record_base(parent=None)
         WORKER.submit(self._ready.set)
 
-    def _start_from_file(self, path: Path, file_hash: str) -> None:
+    def _start_from_file(self, path: Path) -> None:
         directory = store_module.history_directory()
 
         def load() -> None:
             result: dict[str, Any] = {}
             try:
+                # The saved state check reads items.json again, megabytes for a large
+                # screenshot: here, off the main thread (step 9, decision A)
+                with zipfile.ZipFile(path, "r") as zf:
+                    file_hash = archive_state_hash(zf)
                 directory.mkdir(parents=True, exist_ok=True)
                 target = directory / f"{uuid.uuid4().hex}{store_module.WORKING_COPY_SUFFIX}"
                 extract_history(path, target)
@@ -480,7 +484,17 @@ class Recorder(QObject):
             self._ready.set()
             self._loaded.emit()
 
-        WORKER.submit(load)
+        # Step 9, decision A: the copy starts once the event loop has drawn the canvas,
+        # so it does not compete with the open (PRD 8, "no increase"); anything that needs
+        # the history before then starts it at once
+        self._pending_load = load
+        QTimer.singleShot(0, self._submit_load)
+
+    def _submit_load(self) -> None:
+        load = self._pending_load
+        if load is not None:
+            self._pending_load = None
+            WORKER.submit(load)
 
     def _finish_load(self) -> None:
         """Main thread: take what the worker read from the file (PRD 5.6)."""
@@ -516,6 +530,7 @@ class Recorder(QObject):
     def ensure_loaded(self) -> None:
         """Wait for the file's history to be read, then take it (main thread)."""
         if not self._load_finished:
+            self._submit_load()
             self._ready.wait()
             self._finish_load()
 
@@ -1105,7 +1120,9 @@ class Recorder(QObject):
         point = self._floor_point()
         if self._floor is not None and point is not None:
             above = self._floor[1]
-            trim_pack(target, point, keep_later=True, above_id=above)
+            # Step 9, decision A: no compaction; secure_delete has zeroed what the trim
+            # removed, and the tests read the raw bytes to prove it
+            trim_pack(target, point, keep_later=True, above_id=above, compact=False)
             if point != self._floor[0]:
                 self._set_floor((point, above))
         return target
@@ -1193,11 +1210,20 @@ def parse_floor(value: str | None) -> tuple[int, int] | None:
         return None
 
 
-def trim_pack(path: Path, point: int, *, keep_later: bool, above_id: int | None = None) -> None:
+def trim_pack(
+    path: Path,
+    point: int,
+    *,
+    keep_later: bool,
+    above_id: int | None = None,
+    compact: bool = True,
+) -> None:
     """Cut the history database at *path*, a pack or a copy, at *point* (PRD 2.6, 2.7)."""
     store = HistoryStore(path)
     try:
-        store.cut_at(point, BASE_DESCRIPTION, keep_later=keep_later, above_id=above_id)
+        store.cut_at(
+            point, BASE_DESCRIPTION, keep_later=keep_later, above_id=above_id, compact=compact
+        )
     finally:
         store.close_as_file()
 

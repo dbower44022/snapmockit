@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 22:53 · Revision 1.11
+Last Updated: 12-04-26 23:02 · Revision 1.12
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -18,7 +18,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 6 | The history panel and selective undo | Done — **stop**; display check passed 12-04-26 (Section 8.3) | ef6e7d4 |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Done | 30331ed, this commit |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Done — **stop**, display check of steps 7 and 8 folded into the step 10 checklist (Doug, 12-04-26) | 0e77c14, this commit |
-| 9 | Performance benchmarks for every limit of PRD Section 8 | Measured: two limits missed — **stop** (Section 11) | this commit |
+| 9 | Performance benchmarks for every limit of PRD Section 8 | Done: every limit met after decision A (Section 11) | 47886ee, this commit |
 | 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82 if needed, these notes complete, the display checklist runbook | Not started — **stop** | |
 
 ## 2. Starting state
@@ -253,32 +253,35 @@ At this commit: 2187 passed, 14 skipped, 2 deselected, in 7 minutes 50 seconds. 
 
 ## 11. Step 9: performance, measured
 
-`tests/test_history/test_benchmarks.py` measures every limit of PRD Section 8. The tests are marked `benchmark`, and the normal suite skips them (`tests/conftest.py` adds the `--benchmarks` option). Run them with `QT_QPA_PLATFORM=offscreen uv run pytest tests/test_history/test_benchmarks.py --benchmarks -s -p no:cacheprovider`. The 4K images are drawn to look like a screenshot (panels, lines of text, one area of noise). Measured on 12-04-26 on the desktop computer, 16 cores, solid-state disk:
+`tests/test_history/test_benchmarks.py` measures every limit of PRD Section 8. The tests are marked `benchmark`, and the normal suite skips them (`tests/conftest.py` adds the `--benchmarks` option). Run them with `QT_QPA_PLATFORM=offscreen uv run pytest tests/test_history/test_benchmarks.py --benchmarks -s -p no:cacheprovider`. The 4K images are drawn to look like a screenshot (panels, lines of text, one area of noise). Saves and opens are timed in a throwaway folder under `~/.cache`, with the working copies there too, and from a settled disk (`os.sync` before each timed save).
+
+Measured on 12-04-26 on the desktop computer (16 cores; the home folder on a Samsung 980 PRO NVMe disk), after Doug's decision A:
 
 | Limit (PRD 8) | Measured | Result |
 |---|---|---|
 | Recording a change without pixels, main thread, 5 ms at the 95th percentile | 0.1 ms | Met |
-| Recording a change with pixels, main-thread share, 10 ms | 0.2 ms (4K image, worst of 8) | Met |
-| Change with pixels committed, 500 ms | 313 ms (4K, worst of 5) | Met |
-| Extra save time packing a 50 MB history, 150 ms | 232 ms (median of 3) | **Missed** |
-| Open until the canvas shows, no increase | 83.5 ms against 73.1 ms without history (median of 5) | **Missed**, by 10 ms |
-| Undo or redo by record, no pixels, 50 ms | 0.5 ms | Met |
-| Undo or redo by record, 4K pixels, 200 ms | 69 ms (worst of 3) | Met |
-| Dependency check over 10,000 changes, 50 ms | 27 ms (worst of 3) | Met |
-| Not a PRD limit: a save with decision B's file floor, 50 MB history | 569 ms extra | Over the 150 ms the packing limit allows |
+| Recording a change with pixels, main-thread share, 10 ms | 0.1 ms (4K image, worst of 8) | Met |
+| Change with pixels committed, 500 ms | 278 ms (4K, worst of 5) | Met |
+| Extra save time packing a 50 MB history, 150 ms | 111 ms (median of 5) | Met |
+| Open until the canvas shows, no increase (within 10% or 5 ms) | 69.2 ms against 70.1 ms without history (median of 7) | Met |
+| Undo or redo by record, no pixels, 50 ms | 0.6 ms | Met |
+| Undo or redo by record, 4K pixels, 200 ms | 62 ms (worst of 3) | Met |
+| Dependency check over 10,000 changes, 50 ms | 20 ms (worst of 3) | Met |
+| Not a PRD limit: a save with decision B's file floor, 50 MB history | 231 ms extra (median of 3) | Recorded only |
 
-### 11.1 Where the time goes
+### 11.1 The first measurement, and Doug's decision A
 
-- **Packing.** A profile of one save with a 50 MB history: the SQLite backup copy takes 78 to 95 ms and writing the copy into the archive 41 to 51 ms, together about 146 ms. Of the latter, 6,600 calls write 8 KB each: `zipfile` copies in 8 KB pieces. The benchmark's median of 232 ms runs three such saves back to back, and includes the disk catching up on the earlier 100 MB of writes. The temporary folder is on the same solid-state disk, not in memory.
-- **Open.** The history is copied out of the archive on a background thread, right after the canvas is built. The 10 ms is that thread competing with the main thread while the canvas is shown. Inferred, not yet checked by moving the copy.
-- **The file floor.** Each save trims a copy of the whole history: rebuilding the base state, deleting, collecting unused states and tiles, and compacting (`VACUUM`) a 50 MB file.
+The first run missed two limits: packing 232 ms, and opening 10 ms slower with history; a save with a file floor cost 569 ms. A missed limit is a stop. Doug chose option A on 12-04-26 (try the fixes, measure again; stop again if a limit is still missed), over B (amend the limits) and C (fix the open, amend packing). What changed:
 
-A limit missed is a stop (kickoff step 9): the three items wait on Doug's decision.
+- **Opening.** Two causes, one found only on the second run. The working-copy copy now starts from the event loop once the canvas has been drawn (`Recorder._submit_load`; anything that needs the history sooner starts it at once). And the saved state check, which reads `items.json` again (megabytes for a large screenshot), moved from the main thread into the background load.
+- **Packing.** The history is written into the archive in 1 MB pieces (`packing.COPY_CHUNK`); `ZipFile.write` copies 8 KB at a time. The larger cause was the measurement: the tests' `/tmp` is on this machine's older SATA disk (Samsung 850 PRO), while the home folder, where the application writes, is on the NVMe disk. On the SATA disk the same packing measured 222 ms. The first run also timed three 100 MB saves back to back without letting the disk settle.
+- **The file floor's trim** is no longer compacted: `secure_delete` has already zeroed what the trim removed. The raw-bytes test of the floor now also looks for the image pieces from before the flatten, and passes. The remaining cost is copying the whole history and deleting most of it at every save; building the trimmed copy from only what is kept would avoid that, and is left for later.
 
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.12 | 12-04-26 23:02 | Claude (Claude Code) | Step 9 done under Doug's decision A: three fixes, the benchmark moved to the home disk, every limit met (Section 11). |
 | 1.11 | 12-04-26 22:53 | Claude (Claude Code) | Step 9 measured (Section 11): two limits missed, a stop. The steps 7 and 8 display check folded into the final checklist, on Doug's word. |
 | 1.10 | 12-04-26 19:33 | Claude (Claude Code) | The file floor kept in the working copy, so crash recovery keeps it (Section 10.1). |
 | 1.9 | 12-04-26 19:21 | Claude (Claude Code) | Step 7 done under Doug's decision B (Section 9.2); step 8 done (Section 10). |

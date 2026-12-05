@@ -89,9 +89,18 @@ def extract_history(path: Path, target: Path) -> bool:
     return True
 
 
+COPY_CHUNK = 1024 * 1024
+"""Write the history in 1 MB pieces: ``ZipFile.write`` copies 8 KB at a time, which cost
+a third of the packing time of a 50 MB history (step 9, decision A)."""
+
+
 def write_history(zf: zipfile.ZipFile, database: Path) -> None:
     """Add *database* to an archive being written, uncompressed (PRD 3.1)."""
-    zf.write(database, HISTORY_ENTRY, compress_type=zipfile.ZIP_STORED)
+    info = zipfile.ZipInfo.from_file(database, HISTORY_ENTRY)
+    info.compress_type = zipfile.ZIP_STORED
+    size = database.stat().st_size
+    with open(database, "rb") as src, zf.open(info, "w", force_zip64=size > 0x7FFFFFFF) as dst:
+        shutil.copyfileobj(src, dst, COPY_CHUNK)
 
 
 def copy_with_history(

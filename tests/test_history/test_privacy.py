@@ -355,7 +355,7 @@ class TestSaveAsIncludeHistory:
     def test_a_cancelled_save_as_keeps_the_old_files_floor(
         self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _flatten_scene(window)
+        noise_tiles = _flatten_scene(window)
         path = tmp_path / "clean.smk"
         self._save_as(window, monkeypatch, path, include=False)
         monkeypatch.setattr(window, "_ask_sensitive_history", lambda: None)
@@ -363,7 +363,11 @@ class TestSaveAsIncludeHistory:
         self._save_as(window, monkeypatch, tmp_path / "other.smk", include=True)
         assert not (tmp_path / "other.smk").exists()
         window._file_save()  # noqa: SLF001
-        assert SECRET.encode() not in _history_bytes(path)
+        raw = _history_bytes(path)
+        assert SECRET.encode() not in raw
+        # The floor's trim is not compacted (step 9, decision A): secure_delete must have
+        # zeroed the pixels from before the flatten
+        assert noise_tiles and not any(blob in raw for blob in noise_tiles)
 
 
 class TestLibraryCopies:
