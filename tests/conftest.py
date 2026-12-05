@@ -21,6 +21,31 @@ from snapmock.history import store as history_store_module
 from snapmock.main_window import MainWindow
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--benchmarks",
+        action="store_true",
+        default=False,
+        help="run the tests marked benchmark (Saved History PRD Section 8)",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "benchmark: a timing test, run only with --benchmarks (Saved History step 9)"
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """The normal suite skips the benchmarks: timings depend on the machine and its load."""
+    if config.getoption("--benchmarks"):
+        return
+    skip = pytest.mark.skip(reason="a benchmark: run with --benchmarks")
+    for item in items:
+        if "benchmark" in item.keywords:
+            item.add_marker(skip)
+
+
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point AppSettings at a throwaway INI file, a temporary library, and a temporary
