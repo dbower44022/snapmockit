@@ -195,7 +195,7 @@ class TestPruning:
     def test_branches_first_then_the_oldest_changes_and_under_the_limit(
         self, qapp: QApplication, tmp_path: Path
     ) -> None:
-        """Acceptance criterion 19. Large images are added and removed again, so they live
+        """Acceptance criterion 20. Large images are added and removed again, so they live
         only in the history; the document itself stays small."""
         from snapmock.commands.remove_item import RemoveItemCommand
 

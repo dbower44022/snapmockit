@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Saved History</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.0</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.1</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>Snapmockit (import package <code>snapmock</code>) — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Undo history saved inside the project file · History panel · Selective undo · Crash recovery · History privacy</dd>
-    <dt>Document version</dt><dd>1.0</dd>
-    <dt>Last Updated</dt>    <dd>11-07-26 12:35</dd>
+    <dt>Document version</dt><dd>1.1</dd>
+    <dt>Last Updated</dt>    <dd>12-04-26 23:11</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.1</td>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>Doug Bower</td>
+        <td>The build is complete (<code>docs/Saved-History-Implementation.md</code>, steps 1 to 9). Two decisions by Doug on 12-04-26: <strong>2.6</strong>, decision B, the file floor after Save As with Include History unchecked; <strong>8</strong>, decision A, three fixes after the first measurement, after which every limit is met. One departure: thumbnails are cached in memory, not in the working copy (11, question 5). The change log lists every decision taken during the build. Technical Architecture PRD 1.82 amends Section 4.5 to match.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.0</td>
         <td class="nowrap">11-07-26 12:35</td>
@@ -55,6 +62,90 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.6</td>
+        <td>Decision / Added</td>
+        <td><strong>Decision</strong> (12-04-26, Doug's option B, over A, unchecking clears the document's history, and C, only the first save is without history): the file floor of the new 2.6 paragraph. Found in the build: Save As binds the document to the new file, so the next Save or autosave would have written the whole history into it. The floor is kept in the working copy, so crash recovery keeps it too.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>8</td>
+        <td>Decision / Measured</td>
+        <td><strong>Decision</strong> (12-04-26, Doug's option A, over amending the limits): the first measurement missed two limits, packing a 50 MB history (232 ms) and the open (10 ms slower). Fixed: the history's copy out of the file starts after the canvas is drawn, and the saved state check runs off the main thread; the history is written into the archive in 1 MB pieces. <strong>Measured</strong> on the home disk, where the application writes: every limit met (packing 111 ms, open 69.2 ms against 70.1 ms without history, a 4K change committed in 278 ms, undo by record with 4K pixels 62 ms, the dependency check over 10,000 changes 20 ms). "No increase" is read as within 10% or 5 ms, the run-to-run noise. The benchmarks are <code>tests/test_history/test_benchmarks.py</code>, run with <code>--benchmarks</code>.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.2, 11</td>
+        <td>Departure</td>
+        <td>Question 5: thumbnails are cached in memory, not in the working copy. The working copy is what a save packs into the file, and 2.2 says thumbnails never reach a file. The cost: thumbnails are drawn again after a reopen.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.2</td>
+        <td>Decided</td>
+        <td>"Drawn in the background" is read as drawn when the application is idle: a scene can be drawn only on the main thread. The current change's thumbnail is drawn from the scene 250 ms after changes pause; any other row's when it is in view.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.3</td>
+        <td>Decided</td>
+        <td>Undo This Change is offered on the current change too, not only those before it: it is applied, as they are. With dependent changes the new change is named "Undo Add Arrow and 1 Later Change". On a change a later selective undo already undid, it is refused with the General UI PRD 1.3 message: "Undo This Change needs a change not already undone by a later Undo This Change."</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.4, 2.5</td>
+        <td>Decided</td>
+        <td>The indicator counts the changes on the line to the current one, the base change not counted. Clear History's question counts every change it removes, abandoned branches included, so it can name more than the indicator. After Clear History, and after any cut, the document is unsaved until the next save writes the cut history.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.7</td>
+        <td>Decided</td>
+        <td>The question has a fourth button, Cancel, and closing it cancels the save: otherwise a save would go ahead and write the history the user was warned about. Remove History Before the Flatten cuts at the newest sensitive change on the line to the current change; when every sensitive change is undone or on an abandoned branch, it cuts at the current change. A trim for the 2.6 file floor is not compacted: <code>secure_delete</code> has zeroed what it removed, and a raw-bytes test proves it.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>2.8</td>
+        <td>Decided</td>
+        <td>Recovery is offered before the session restore, so a recovered file is not opened twice. The question's title is "Recover Unsaved Changes"; an untitled document is named "an untitled document". A working copy whose process is still running is never offered; one with nothing unsaved is deleted without asking.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>3.3</td>
+        <td>Departure</td>
+        <td>A tile's hash covers its width and height as well as its pixels, so two edge tiles of different shapes but equal bytes cannot share a name.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>4.1</td>
+        <td>Decided</td>
+        <td>A change's before states come from the recorder's model of the document, the state the previous change left, not from the scene before the command runs: some tools change the scene before they push their command. Five command classes live outside <code>snapmock/commands/</code>: the importer's command declares what it touches, making 48 document command classes; the library's four change files, not a document, and record nothing. <code>RestoreStatesCommand</code> makes 49.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>4.3, 3.6</td>
+        <td>Decided</td>
+        <td>The base change is named "Start of history". A declared object the command did not change is left out of the record, so it cannot create a dependency. The recorder numbers changes itself. A file whose history cannot be read opens with a fresh history; one from a newer format opens with a fresh history and a status bar message, the file untouched until saved.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>4.4</td>
+        <td>Decided</td>
+        <td>Undo or redo past the commands held in memory releases them, and so does a selective undo, a cut or pruning: the restore puts new objects in the scene, which those commands no longer hold. "Unsaved changes" asks saved history: a document is unsaved when its current change is not the change last saved.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>6</td>
+        <td>Decided</td>
+        <td>Pruning runs at every write of the file, autosave and library write-back included, and measures the database's pages less its free pages, compacting once at the end.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-04-26 23:11</td>
+        <td>1.3</td>
+        <td>Kickoff silences</td>
+        <td>The six silences of the kickoff prompt are decided as it states them: whole-document commands declare every object they change; the in-memory limit and saved history meet with no visible seam; an image or <code>.snagx</code> document records a base change at open; Undo This Change on a change already undone is refused; a working copy follows the document's path; a failed save leaves the working copy for recovery.</td>
+      </tr>
       <tr>
         <td class="nowrap">11-07-26 12:35</td>
         <td>1.3, 11</td>
@@ -230,6 +321,7 @@
 
 <h3 id="s2-6">Save As and Include History</h3>
 <p>Save As offers an Include History checkbox, checked by default. Unchecked, the new file gets a history holding only a base change of its current state. The open document keeps its own full history in memory and in its working copy either way. The same choice applies where a library file is copied out: Library Export in the SnapMock Project format, and Save As on a library file, which writes a copy.</p>
+<p>Save As binds the open document to the new file. With Include History unchecked, every later save to that file, autosave included, writes only the changes made after the Save As, on top of a base change of the state at the Save As; a reopened file's Undo stops there. The open document keeps its whole history, and Undo can still go back past the Save As while it stays open. If the user undoes past that point and saves, the file's history starts at the state shown. A later Save As with the box checked gives the new file the whole history again. (Doug's decision B, 12-04-26; added in version 1.1.)</p>
 <p>Saving to the Snagit format writes no history, as today.</p>
 
 <h3 id="s2-7">The Flatten and Erase Warning</h3>

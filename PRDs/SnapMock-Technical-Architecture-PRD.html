@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.81</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.82</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.81</dd>
-    <dt>Last Updated</dt>    <dd>11-07-26 12:35</dd>
+    <dt>Document version</dt><dd>1.82</dd>
+    <dt>Last Updated</dt>    <dd>12-04-26 23:12</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.82</td>
+        <td class="nowrap">12-04-26 23:12</td>
+        <td>Doug Bower</td>
+        <td>Saved history as built (Saved History PRD 1.1). <strong>4.5</strong>: the <code>meta</code> keys in full; the trim of a file saved without its history is not compacted; the file floor; the commands held in memory released wherever objects are replaced out of order; thumbnails never stored; the history copied out of a file after the canvas is drawn. Section 10 unchanged: every module it names exists.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.81</td>
         <td class="nowrap">11-07-26 12:35</td>
@@ -693,6 +700,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-04-26 23:12</td>
+        <td>4.5</td>
+        <td>Changed</td>
+        <td>Saved history as built (the 1.82 revision row; Saved History PRD 1.1). The meta keys listed in full; the uncompacted trim of a file saved without its history; the file floor; the release of the commands held in memory; the history copied out after the canvas is drawn; thumbnails never stored.</td>
+      </tr>
       <tr>
         <td class="nowrap">11-07-26 12:35</td>
         <td>4.1, 4.5, 10</td>
@@ -2373,14 +2386,18 @@ autosave, library write-back) packs a consistent copy of it into the archive as
 images carry no history.</p>
 
 <p><strong>Tables.</strong> <code>meta</code> (key and value pairs: format version, document
-identifier, current change, saved change, saved state hash); <code>changes</code> (one row per change
+identifier, current change, saved change, saved state hash, the newest sensitive change
+"Don't Ask Again" covers; in a working copy also the document's path, the owning process,
+and the file floor); <code>changes</code> (one row per change
 record: <code>parent_id</code>, so branches survive; <code>kind</code> of <code>base</code>,
 <code>edit</code>, or <code>selective_undo</code>; <code>sensitive</code>; a reserved
 <code>label</code>); <code>change_objects</code> (per touched object, its state before and after; a
 null before means created, a null after means removed); <code>states</code> (object states in the
 <code>items.json</code> and <code>layers.json</code> form, stored once by hash); <code>tiles</code>
 (256 by 256 pixel image tiles, stored once by hash). The database runs with
-<code>secure_delete</code> on and is compacted after any deletion.</p>
+<code>secure_delete</code> on and is compacted after any deletion, with one exception: the trimmed
+copy a save writes for a file saved without its history is not compacted, its removed content
+already zeroed by <code>secure_delete</code>.</p>
 
 <p><strong>Rules for other subsystems.</strong> <code>BaseCommand</code> gains
 <code>touched_objects()</code>: every command declares the items, layers, canvas, and guide set it
@@ -2390,7 +2407,18 @@ undo after reopening, goes through <code>RestoreStatesCommand</code>, so all mut
 through the command stack. Item serialization is the single format: an object state is what
 <code>serialize()</code> returns, with inline raster data replaced by a tile grid, and restoring it
 uses <code>deserialize()</code>. Any code that rewrites a <code>.smk</code> archive entry by entry
-keeps each entry's own compression.</p>
+keeps each entry's own compression. Anything that puts restored objects in the scene out of
+order (undo or redo past the commands held in memory, a selective undo, a cut, pruning) first
+releases the commands held in memory (<code>CommandStack.release_memory()</code>), since they hold the
+objects replaced. Opening a file shows the canvas first; its history is copied out, and the
+saved state check run, on a background thread afterwards. Thumbnails of the history panel are
+kept in memory only and never stored.</p>
+
+<p><strong>The file floor.</strong> Save As with Include History unchecked records, in the
+working copy, the change at that moment and the newest change id. Every later pack for that file
+is trimmed to start there, keeping only changes made after it; an undo past it moves the start to
+the change shown. Crash recovery restores the floor; opening a file clears it (Saved History PRD
+2.6, Doug's decision B of 12-04-26).</p>
 
 <h2 id="s5">Signal &amp; Event Architecture</h2>
 

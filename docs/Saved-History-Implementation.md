@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 23:02 · Revision 1.12
+Last Updated: 12-04-26 23:13 · Revision 2.0
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -19,7 +19,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Done | 30331ed, this commit |
 | 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Done — **stop**, display check of steps 7 and 8 folded into the step 10 checklist (Doug, 12-04-26) | 0e77c14, this commit |
 | 9 | Performance benchmarks for every limit of PRD Section 8 | Done: every limit met after decision A (Section 11) | 47886ee, this commit |
-| 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82 if needed, these notes complete, the display checklist runbook | Not started — **stop** | |
+| 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82, these notes complete, the final checklist runbook | Done — **stop**: the final checklist (Section 12) | this commit |
 
 ## 2. Starting state
 
@@ -237,7 +237,7 @@ Steps 7 and 8 were committed together, because they change the same files; the s
 - **`snapmock/history/recovery.py`** (PRD 2.8). At startup, before the session restore, `find_orphans` looks at every working copy in the history folder. One whose owning process is still running is left alone: another Snapmockit holds it. One with nothing unsaved (its current change is its saved change, or an untitled document with only its base change) is deleted without asking. Each other one is offered: "Snapmockit closed unexpectedly. Recover the unsaved changes to login-bug.smk?", or "to an untitled document?", with Recover and Discard. Recover rebuilds the document at the working copy's current change in a new scene, and `Recorder.for_recovery` adopts the working copy, so the whole history comes back and the document is unsaved until its saved change is reached again. A library file is attached to the library again. Discard deletes the working copy. The session restore then finds a recovered file already open.
 - **Pruning** (PRD 6), in `HistoryStore.prune`, at every pack: File > Save, Save As, autosave and library write-back. Over the limit, branches off the current branch go first, oldest first, then the oldest changes of the current branch, the base change moving forward. The current change and every change after it stay. The size is measured as the file's pages less its free pages, so the file is compacted once, at the end.
 - **Preferences > Performance**: "Saved history size limit per file", Unlimited (0) or 10 MB steps up to 100,000 MB; and "Undo history limit" renamed "In-memory undo steps" (PRD 2.9). `tests/test_acceptance.py` lists the Performance rows by their new labels.
-- **Tests**: `tests/test_history/test_recovery_pruning.py`, 13 tests. Acceptance criteria 17 and 19, recovery of an untitled document, Discard, the cases deleted without asking, a running session's working copy left alone, Unlimited pruning nothing, pruning never past the current change, and the Performance rows.
+- **Tests**: `tests/test_history/test_recovery_pruning.py`, 13 tests. Acceptance criteria 17 and 20, recovery of an untitled document, Discard, the cases deleted without asking, a running session's working copy left alone, Unlimited pruning nothing, pruning never past the current change, and the Performance rows.
 
 ### 10.1 Decided in step 8
 
@@ -277,10 +277,29 @@ The first run missed two limits: packing 232 ms, and opening 10 ms slower with h
 - **Packing.** The history is written into the archive in 1 MB pieces (`packing.COPY_CHUNK`); `ZipFile.write` copies 8 KB at a time. The larger cause was the measurement: the tests' `/tmp` is on this machine's older SATA disk (Samsung 850 PRO), while the home folder, where the application writes, is on the NVMe disk. On the SATA disk the same packing measured 222 ms. The first run also timed three 100 MB saves back to back without letting the disk settle.
 - **The file floor's trim** is no longer compacted: `secure_delete` has already zeroed what the trim removed. The raw-bytes test of the floor now also looks for the image pieces from before the flatten, and passes. The remaining cost is copying the whole history and deleting most of it at every save; building the trimmed copy from only what is kept would avoid that, and is left for later.
 
+## 12. Step 10: the close-out
+
+- **Saved History PRD 1.1**: a revision row (Approval: Pending), a new paragraph in Section 2.6 for the file floor of decision B, and 14 change log rows: every decision taken during the build, the two departures (thumbnails in memory; the tile hash covering the tile's size), decisions A and B, and the kickoff's six silences.
+- **Technical Architecture PRD 1.82**: Section 4.5 amended to match what was built (the meta keys, the uncompacted trim, the file floor, the release of the commands held in memory, the history copied out after the canvas is drawn, thumbnails never stored). Section 10 needs no change: every module it names exists, and no module was added outside it.
+- **The final checklist**: one runbook page covering every acceptance criterion that needs the running application (1, 2, 4, 5, 8 to 13, and 15 to 18) and the checks of steps 7 and 8, which Doug folded into it on 12-04-26. Criteria 3, 6, 7, 14, 19, 20 and 22 are proven by the suite, 21 by the benchmarks. Criteria 19 and 22 had no test until the close-out: `tests/test_history/test_criteria.py` adds them (a blur stroke in one corner of a 4K mask adds exactly one tile; a Snagit save and the four image exports hold no history). Earlier notes and a test docstring had called pruning criterion 19; it is 20, corrected.
+
+The suite at the close-out: 2190 passed, 23 skipped, 2 deselected in 464.43s (0:07:44). Ruff and mypy strict clean.
+
+### 12.1 Open findings
+
+- **Six working copies were left in `~/.local/share/Snapmockit/history/`** by two check sessions on 12-04-26 (at about 00:50 and 18:32). A clean quit deletes every working copy, including after a session restore and after Don't Save; both were reproduced and leave nothing. The cause is not found. Inferred, not checked: those sessions did not end through the window's close (a killed process or a closed terminal ends without it). At the next start, five of them are deleted without asking (nothing unsaved) and one, an untitled document with 15 changes, is offered for recovery; the final checklist says so at its first start. Three more, made by my own profiling scripts during step 9, were deleted on 12-04-26.
+- **Six older command undo defects** (Section 7.1) are outside this PRD and still unscheduled.
+- **A faster trim for the file floor** (Section 11.1): building the trimmed copy from only what is kept, rather than copying everything and deleting, would cut the 231 ms a 50 MB history adds to each save of such a file. Not a PRD limit; left for later.
+
+### 12.2 The next required step
+
+Doug runs the final checklist. A pass closes the Saved History work; the release (version, changelog, tag, the Flatpak repository) is a separate step on Doug's request. Nothing has been pushed since 32ee0d3.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 2.0 | 12-04-26 23:13 | Claude (Claude Code) | Step 10, the close-out: Section 12; the phase table complete; Saved History PRD 1.1 and Technical Architecture PRD 1.82 written; the final checklist published. |
 | 1.12 | 12-04-26 23:02 | Claude (Claude Code) | Step 9 done under Doug's decision A: three fixes, the benchmark moved to the home disk, every limit met (Section 11). |
 | 1.11 | 12-04-26 22:53 | Claude (Claude Code) | Step 9 measured (Section 11): two limits missed, a stop. The steps 7 and 8 display check folded into the final checklist, on Doug's word. |
 | 1.10 | 12-04-26 19:33 | Claude (Claude Code) | The file floor kept in the working copy, so crash recovery keeps it (Section 10.1). |
