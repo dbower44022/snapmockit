@@ -272,3 +272,43 @@ class TestPreferences:
         assert AppSettings().history_size_limit_mb() == 25
         assert store_module.history_size_limit_bytes() == 25 * 1024 * 1024
         AppSettings().set_history_size_limit_mb(0)
+
+
+def _mark_all_clean(window: MainWindow) -> None:
+    """Teardown: no Unsaved Changes dialog, even after a failed assertion."""
+    for doc in window.documents.documents:
+        doc.scene.command_stack.mark_clean()
+
+
+class TestRecoveryKeepsTheFileFloor:
+    def test_a_save_as_without_history_stays_without_it_after_recovery(
+        self, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Step 7, decision B, across a crash: the floor is kept in the working copy."""
+        from snapmock.items.text_item import TextItem
+
+        window = MainWindow()
+        qtbot.addWidget(window, before_close_func=_mark_all_clean)
+        scene = window.scene
+        secret = TextItem("SECRET-FLOOR-4711")
+        _add(scene, secret)
+        from snapmock.commands.remove_item import RemoveItemCommand
+
+        scene.command_stack.push(RemoveItemCommand(scene, secret))
+        path = tmp_path / "clean.smk"
+        monkeypatch.setattr(
+            window, "_ask_save_as", lambda: (str(path), "Snapmockit Projects (*.smk)", False)
+        )
+        window._file_save_as()  # noqa: SLF001
+        _add(scene, ArrowItem(QLineF(0, 0, 50, 10)))
+        doc = window.documents.active
+        assert doc is not None
+        _crash(doc)
+        monkeypatch.setattr(MainWindow, "_ask_recover", lambda _s, _n: True)
+        again = MainWindow(restore_session=True)
+        qtbot.addWidget(again, before_close_func=_mark_all_clean)
+        recovered = again.documents.active
+        assert recovered is not None and recovered.file_path == path
+        again._save_to(path)  # noqa: SLF001
+        with zipfile.ZipFile(path) as zf:
+            assert b"SECRET-FLOOR-4711" not in zf.read(HISTORY_ENTRY)

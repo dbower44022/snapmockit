@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 19:21 · Revision 1.9
+Last Updated: 12-04-26 19:33 · Revision 1.10
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -17,7 +17,7 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**; display check passed 12-04-26 (Section 7.3) | ccf2627 |
 | 6 | The history panel and selective undo | Done — **stop**; display check passed 12-04-26 (Section 8.3) | ef6e7d4 |
 | 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Done | 30331ed, this commit |
-| 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Done — **stop**, display check of steps 7 and 8 owed | this commit |
+| 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Done — **stop**, display check of steps 7 and 8 owed | 0e77c14, this commit |
 | 9 | Performance benchmarks for every limit of PRD Section 8 | Not started | |
 | 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82 if needed, these notes complete, the display checklist runbook | Not started — **stop** | |
 
@@ -245,6 +245,7 @@ Steps 7 and 8 were committed together, because they change the same files; the s
 - **"Recover Unsaved Changes"** is the question's title; an untitled document is named "an untitled document".
 - **A running process's working copy is never offered.** On Windows the liveness check asks the system for a handle, because `os.kill` ends a process there rather than probing it.
 - **Pruning measures the live size** rather than compacting after each deletion, which would rewrite the file once per change deleted.
+- **The file floor survives a crash.** Found while writing the display check: the floor of decision B lived only in memory, so a recovered document's next save would have written the history the user left out. The floor is now kept in the working copy (`file_floor`), read back by `Recorder.for_recovery`, and cleared when a working copy is made from a file. A test proves the gap: without the fix the secret text reaches the file.
 
 ### 10.2 The suite
 
@@ -254,6 +255,7 @@ At this commit: 2187 passed, 14 skipped, 2 deselected, in 7 minutes 50 seconds. 
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.10 | 12-04-26 19:33 | Claude (Claude Code) | The file floor kept in the working copy, so crash recovery keeps it (Section 10.1). |
 | 1.9 | 12-04-26 19:21 | Claude (Claude Code) | Step 7 done under Doug's decision B (Section 9.2); step 8 done (Section 10). |
 | 1.8 | 12-04-26 18:51 | Claude (Claude Code) | Step 7 in progress: Section 9, the indicator, Clear History, the save warning and its raw-bytes tests; Save As waits on a decision (9.2). Section 8.2 moved before 8.3. |
 | 1.7 | 12-04-26 18:39 | Claude (Claude Code) | Step 6's display check passed (Section 8.3). |

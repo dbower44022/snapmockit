@@ -425,6 +425,7 @@ class Recorder(QObject):
         recorder._current = store.get_meta_int(META_CURRENT_CHANGE)
         saved = store.get_meta_int(META_SAVED_CHANGE)
         recorder._clean = saved if saved in recorder._info else None
+        recorder._floor = parse_floor(store.get_meta(META_FILE_FLOOR))
         recorder._load_finished = True
         recorder._ready.set()
         recorder._attach()
@@ -459,6 +460,8 @@ class Recorder(QObject):
                 store = HistoryStore(target)
                 store.set_meta(META_OWNER_PID, str(os.getpid()))
                 store.set_meta(META_DOCUMENT_PATH, str(path))
+                # A floor belongs to the session that set it, not to the file
+                store.set_meta(META_FILE_FLOOR, "")
                 if not store.document_id:
                     store.set_meta(META_DOCUMENT_ID, self._document_id or new_document_id())
                 self._store = store
@@ -833,11 +836,17 @@ class Recorder(QObject):
         whole history."""
         self.ensure_loaded()
         if self._current is not None:
-            self._floor = (self._current, self._next_id - 1)
+            self._set_floor((self._current, self._next_id - 1))
 
     def include_history(self) -> None:
         """Save As with Include History checked: the file gets the whole history again."""
-        self._floor = None
+        self._set_floor(None)
+
+    def _set_floor(self, floor: tuple[int, int] | None) -> None:
+        """Keep the floor in the working copy too, so crash recovery keeps it."""
+        self._floor = floor
+        value = "" if floor is None else f"{floor[0]}:{floor[1]}"
+        WORKER.submit(lambda: self._require_store().set_meta(META_FILE_FLOOR, value))
 
     @property
     def file_floor(self) -> int | None:
@@ -849,7 +858,7 @@ class Recorder(QObject):
         return self._floor
 
     def restore_floor(self, state: tuple[int, int] | None) -> None:
-        self._floor = state
+        self._set_floor(state)
 
     def _floor_point(self) -> int | None:
         """Where a save with a file floor cuts: at the floor while the current change
@@ -1097,7 +1106,8 @@ class Recorder(QObject):
         if self._floor is not None and point is not None:
             above = self._floor[1]
             trim_pack(target, point, keep_later=True, above_id=above)
-            self._floor = (point, above)
+            if point != self._floor[0]:
+                self._set_floor((point, above))
         return target
 
     def saved(self, state_hash: str, path: Path) -> None:
@@ -1166,6 +1176,21 @@ def _same(old: Any, new: Any) -> bool:
 
 
 # ---- a packed or copied history (step 7) ------------------------------------------------
+
+META_FILE_FLOOR = "file_floor"
+"""The working copy's record of a Save As without history (step 7, decision B), as
+"change:above". A working copy key only: a pack is trimmed at it, and a file's history
+never needs it."""
+
+
+def parse_floor(value: str | None) -> tuple[int, int] | None:
+    if not value or ":" not in value:
+        return None
+    point, _sep, above = value.partition(":")
+    try:
+        return int(point), int(above)
+    except ValueError:
+        return None
 
 
 def trim_pack(path: Path, point: int, *, keep_later: bool, above_id: int | None = None) -> None:
