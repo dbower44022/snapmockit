@@ -776,7 +776,12 @@ SECTION_11_3_ROWS: dict[str, list[str]] = {
         "Freehand smoothing default",
         "Numbered step starting number",
     ],
-    "Performance": ["Undo history limit", "Thumbnail update delay"],
+    # Saved History PRD 2.9 renamed "Undo history limit" and added the size limit
+    "Performance": [
+        "In-memory undo steps",
+        "Saved history size limit per file",
+        "Thumbnail update delay",
+    ],
 }
 
 

@@ -248,3 +248,194 @@ class TestFlattenWarning:
         monkeypatch.setattr(window, "_ask_sensitive_history", _never)
         window._autosave()  # noqa: SLF001
         assert SECRET.encode() in _history_bytes(path)
+
+
+def _store_changes(path: Path, tmp_path: Path) -> list[tuple[int, int | None, str, str]]:
+    from snapmock.history.packing import extract_history
+    from snapmock.history.store import HistoryStore
+
+    database = tmp_path / f"read-{path.stem}.db"
+    assert extract_history(path, database)
+    store = HistoryStore(database)
+    try:
+        return store.change_index()
+    finally:
+        store.delete()
+
+
+def _secret_then_hide(window: MainWindow) -> None:
+    """A secret text added, then deleted: only the history can bring it back."""
+    _add(window, TextItem(SECRET))
+    secret = [i for i in window.scene.annotation_items() if isinstance(i, TextItem)]
+    window._delete_items(list(secret))  # noqa: SLF001
+    _add(window, ArrowItem(QLineF(0, 0, 40, 10)))
+
+
+class TestSaveAsIncludeHistory:
+    """PRD 2.6 and acceptance criterion 15, with the file floor of step 7, decision B."""
+
+    def _save_as(
+        self, window: MainWindow, monkeypatch: pytest.MonkeyPatch, path: Path, include: bool
+    ) -> None:
+        monkeypatch.setattr(
+            window, "_ask_save_as", lambda: (str(path), "Snapmockit Projects (*.smk)", include)
+        )
+        window._file_save_as()  # noqa: SLF001
+
+    def test_unchecked_writes_only_a_base_change_and_keeps_the_open_history(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _secret_then_hide(window)
+        path = tmp_path / "clean.smk"
+        self._save_as(window, monkeypatch, path, include=False)
+        changes = _store_changes(path, tmp_path)
+        assert [kind for *_rest, kind in changes] == ["base"]
+        assert SECRET.encode() not in _history_bytes(path)
+        recorder = window._active_document.history  # noqa: SLF001
+        assert recorder.change_count() == 3, "the open document keeps its whole history"
+        assert window.scene.command_stack.can_undo
+
+    def test_later_saves_and_autosave_keep_only_what_follows(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _secret_then_hide(window)
+        path = tmp_path / "clean.smk"
+        self._save_as(window, monkeypatch, path, include=False)
+        _add(window, ArrowItem(QLineF(0, 0, 20, 20)))
+        window._file_save()  # noqa: SLF001
+        changes = _store_changes(path, tmp_path)
+        assert [kind for *_rest, kind in changes] == ["base", "edit"]
+        assert SECRET.encode() not in _history_bytes(path)
+        _add(window, ArrowItem(QLineF(0, 0, 30, 30)))
+        window._autosave()  # noqa: SLF001
+        assert len(_store_changes(path, tmp_path)) == 3
+        assert SECRET.encode() not in _history_bytes(path)
+        window._file_save()  # noqa: SLF001  autosave leaves the document unsaved
+        window._file_close_tab()  # noqa: SLF001
+        doc = window._open_project(path)  # noqa: SLF001
+        assert doc is not None
+        stack = doc.scene.command_stack
+        stack.undo()
+        stack.undo()
+        assert not stack.can_undo, "after a reopen, undo stops at the Save As point"
+
+    def test_undo_past_the_floor_then_save(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _secret_then_hide(window)
+        path = tmp_path / "clean.smk"
+        self._save_as(window, monkeypatch, path, include=False)
+        stack = window.scene.command_stack
+        stack.undo()  # the arrow
+        stack.undo()  # the delete: the secret shows again
+        window._file_save()  # noqa: SLF001
+        changes = _store_changes(path, tmp_path)
+        assert changes[0][3] == "base"
+        assert [c[2] for c in changes if c[3] != "base"] == []
+        # Redoing a change from before the Save As moves the file's start to the state
+        # shown again; changes made from there on are kept
+        stack.redo()
+        _add(window, ArrowItem(QLineF(0, 0, 25, 25)))
+        window._file_save()  # noqa: SLF001
+        assert [kind for *_rest, kind in _store_changes(path, tmp_path)] == ["base"]
+        assert SECRET.encode() not in _history_bytes(path)
+        _add(window, ArrowItem(QLineF(0, 0, 35, 35)))
+        window._file_save()  # noqa: SLF001
+        assert [kind for *_rest, kind in _store_changes(path, tmp_path)] == ["base", "edit"]
+
+    def test_checked_again_writes_the_whole_history(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _secret_then_hide(window)
+        self._save_as(window, monkeypatch, tmp_path / "clean.smk", include=False)
+        full = tmp_path / "full.smk"
+        self._save_as(window, monkeypatch, full, include=True)
+        assert SECRET.encode() in _history_bytes(full)
+
+    def test_a_cancelled_save_as_keeps_the_old_files_floor(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _flatten_scene(window)
+        path = tmp_path / "clean.smk"
+        self._save_as(window, monkeypatch, path, include=False)
+        monkeypatch.setattr(window, "_ask_sensitive_history", lambda: None)
+        _add(window, ArrowItem(QLineF(0, 0, 20, 20)))
+        self._save_as(window, monkeypatch, tmp_path / "other.smk", include=True)
+        assert not (tmp_path / "other.smk").exists()
+        window._file_save()  # noqa: SLF001
+        assert SECRET.encode() not in _history_bytes(path)
+
+
+class TestLibraryCopies:
+    def _library_doc(self, window: MainWindow) -> Path:
+        path = window.library.root / "lib.smk"
+        _secret_then_hide(window)
+        window._save_to(path)  # noqa: SLF001
+        assert window._active_document.is_library_file  # noqa: SLF001
+        return path
+
+    def test_save_as_on_a_library_file_without_history(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = self._library_doc(window)
+        target = tmp_path / "out.smk"
+        monkeypatch.setattr(
+            window, "_ask_save_as", lambda: (str(target), "Snapmockit Projects (*.smk)", False)
+        )
+        window._file_save_as()  # noqa: SLF001
+        assert [kind for *_r, kind in _store_changes(target, tmp_path)] == ["base"]
+        assert SECRET.encode() not in _history_bytes(target)
+        window.library.flush()
+        assert SECRET.encode() in _history_bytes(source), "the library file is unchanged"
+        assert window._active_document.file_path == source  # noqa: SLF001
+
+    def test_library_export_without_history(self, window: MainWindow, tmp_path: Path) -> None:
+        from snapmock.io.exporter import ExportFormat, ExportSettings
+
+        source = self._library_doc(window)
+        window._file_close_tab()  # noqa: SLF001
+        target = tmp_path / "export.smk"
+        settings = ExportSettings(format=ExportFormat.SMK, include_history=False)
+        assert window._export_one(source, target, settings) is None  # noqa: SLF001
+        assert [kind for *_r, kind in _store_changes(target, tmp_path)] == ["base"]
+        assert SECRET.encode() not in _history_bytes(target)
+        assert len(load_project(target).annotation_items()) == 1
+
+    def test_library_export_with_a_flatten_asks_and_removes(
+        self, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from snapmock.io.exporter import ExportFormat, ExportSettings
+
+        noise_tiles = _flatten_scene(window)
+        source = window.library.root / "flat.smk"
+        monkeypatch.setattr(window, "_ask_sensitive_history", lambda: MainWindow.SENSITIVE_KEEP)
+        window._save_to(source)  # noqa: SLF001
+        window._file_close_tab()  # noqa: SLF001
+        asked: list[bool] = []
+
+        def _ask() -> str:
+            asked.append(True)
+            return MainWindow.SENSITIVE_REMOVE
+
+        monkeypatch.setattr(window, "_ask_sensitive_history", _ask)
+        target = tmp_path / "export.smk"
+        settings = ExportSettings(format=ExportFormat.SMK, include_history=True)
+        assert window._export_one(source, target, settings) is None  # noqa: SLF001
+        assert asked == [True]
+        raw = _history_bytes(target)
+        assert SECRET.encode() not in raw
+        assert not any(blob in raw for blob in noise_tiles)
+        assert SECRET.encode() in _history_bytes(source), "the source keeps its history"
+
+    def test_library_write_back_never_asks(
+        self, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Acceptance criterion 14, library write-back."""
+        self._library_doc(window)
+
+        def _never() -> str:
+            raise AssertionError("write-back asked")
+
+        _flatten_scene(window)
+        monkeypatch.setattr(window, "_ask_sensitive_history", _never)
+        window.library.flush()

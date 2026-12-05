@@ -35,6 +35,7 @@ class Document(QObject):
         display_name: str | None = None,
         library_metadata: dict[str, Any] | None = None,
         capture_metadata: dict[str, Any] | None = None,
+        history: Recorder | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -50,12 +51,14 @@ class Document(QObject):
         self.library_metadata: dict[str, Any] | None = library_metadata
         self.capture_metadata: dict[str, Any] | None = capture_metadata
         # Saved history (Saved History PRD 5.1): a file's own history continues; any other
-        # document records a base change of its state now
-        self._history = (
-            Recorder.for_file(scene, file_path)
-            if file_path is not None
-            else Recorder.for_new_document(scene)
-        )
+        # document records a base change of its state now; a recovered one brings the
+        # working copy it was rebuilt from (PRD 2.8)
+        if history is not None:
+            self._history = history
+        elif file_path is not None:
+            self._history = Recorder.for_file(scene, file_path)
+        else:
+            self._history = Recorder.for_new_document(scene)
         self._history.setParent(self)
         scene.command_stack.stack_changed.connect(self.title_changed)
 

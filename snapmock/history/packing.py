@@ -10,12 +10,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from snapmock.history.records import canonical_json
+
+if TYPE_CHECKING:
+    from snapmock.history.store import HistoryStore
 
 HISTORY_ENTRY = "history/history.db"
 """The archive entry that holds the history database."""
@@ -86,3 +92,39 @@ def extract_history(path: Path, target: Path) -> bool:
 def write_history(zf: zipfile.ZipFile, database: Path) -> None:
     """Add *database* to an archive being written, uncompressed (PRD 3.1)."""
     zf.write(database, HISTORY_ENTRY, compress_type=zipfile.ZIP_STORED)
+
+
+def copy_with_history(
+    source: Path, target: Path, transform: Callable[[HistoryStore], None] | None
+) -> None:
+    """Copy the project file *source* to *target*, its history changed by *transform*
+    first (Library Export in the project format, PRD 2.6 and 2.7). Every other entry is
+    copied as it is, with its own compression; the new file is written beside *target*
+    and renamed over it, as ``save_project`` does."""
+    from snapmock.history.store import HistoryStore
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="snapmock-history-") as scratch:
+        database = Path(scratch) / "history.db"
+        carried = extract_history(source, database)
+        if carried and transform is not None:
+            store = HistoryStore(database)
+            try:
+                transform(store)
+            finally:
+                store.close_as_file()
+        handle, temp_name = tempfile.mkstemp(suffix=".smk", dir=target.parent)
+        os.close(handle)
+        temp = Path(temp_name)
+        try:
+            with zipfile.ZipFile(source, "r") as src, zipfile.ZipFile(temp, "w") as dst:
+                for info in src.infolist():
+                    if info.filename == HISTORY_ENTRY:
+                        continue
+                    dst.writestr(info, src.read(info.filename), compress_type=info.compress_type)
+                if carried:
+                    write_history(dst, database)
+            os.replace(temp, target)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise

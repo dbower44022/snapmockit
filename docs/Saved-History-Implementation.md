@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 18:51 · Revision 1.8
+Last Updated: 12-04-26 19:21 · Revision 1.9
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -16,8 +16,8 @@ A stop is a point where work pauses for Doug's go-ahead.
 | 4 | Recording and packing: `history/recorder.py`, the base change, `history/packing.py`, the manifest fields, the compression fix, the working copy lifecycle, the compatibility tests | Done — **stop** | this commit |
 | 5 | Undo across sessions: `RestoreStatesCommand`; the two-undo-routes test | Done — **stop**; display check passed 12-04-26 (Section 7.3) | ccf2627 |
 | 6 | The history panel and selective undo | Done — **stop**; display check passed 12-04-26 (Section 8.3) | ef6e7d4 |
-| 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | In progress: Section 9; Save As waits on a decision (9.2) | this commit |
-| 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Not started — **stop**, display check of steps 7 and 8 | |
+| 7 | Privacy: the history indicator, Clear History, Save As with Include History, the flatten and erase warning, the raw-bytes tests | Done | 30331ed, this commit |
+| 8 | Crash recovery and pruning; the size-limit preference; the "In-memory undo steps" label | Done — **stop**, display check of steps 7 and 8 owed | this commit |
 | 9 | Performance benchmarks for every limit of PRD Section 8 | Not started | |
 | 10 | Close-out: PRD 1.1, Technical Architecture PRD 1.82 if needed, these notes complete, the display checklist runbook | Not started — **stop** | |
 
@@ -215,14 +215,46 @@ Passed on Doug's display on 12-04-26, from the runbook page "Saved History step 
 - **Where Remove History Before the Flatten cuts**: at the newest sensitive change on the line to the current change. When every sensitive change is undone or on an abandoned branch, the cut is at the current change, so the abandoned branches go too.
 - **The raw-bytes tests look for a 128-byte piece of each tile**, not the whole tile. SQLite splits a long value across pages, so a whole tile is never found in the raw bytes even when it is present; the first version of the test passed for that reason, not because the content was gone.
 
-### 9.2 Waiting on Doug's decision: Save As with Include History unchecked
+### 9.2 Doug's decision B: Save As with Include History unchecked
 
-Save As binds the open document to the new file. The next File > Save, or the autosave two minutes later, packs the document's full working copy into that file, so the history the user chose to leave out would reach it after all. Save As, the Include History checkbox, Save As on a library file and Library Export in the project format wait on this decision.
+The problem: Save As binds the open document to the new file, so the next File > Save, or the autosave two minutes later, would pack the full working copy into that file, and the history the user chose to leave out would reach it after all. Doug chose option B on 12-04-26, over A (unchecking clears the document's own history) and C (the PRD's words literally: only the first save is without history).
+
+- **The file floor.** Save As unchecked records the current change and the newest change id at that moment. The open document keeps its whole history; Ctrl+Z still goes back past the Save As while it stays open. Every save to that file, autosave included, packs a copy cut at the floor that keeps only the changes made after it (`HistoryStore.descendants` with `above_id`, `trim_pack`).
+- **An undo past the floor.** When the current change no longer follows the floor through changes made after it, the save cuts at the current change, and the floor moves there. A file never receives a change made before the Save As.
+- **Checked again** on a later Save As, the floor is dropped and the new file gets the whole history. A Save As that does not happen (the warning cancelled, the write failed) puts the old floor back.
+- **The warning** counts only the sensitive changes a save would write: with a floor, those made after it.
+- **Save As on a library file** writes a copy and does not rebind the document. Unchecked, the copy holds a base change of the state now (`for_copy(include_history=False)`).
+- **Library Export in the project format** gains Include History on its page of the Export dialog, checked every time the dialog opens and never remembered. The copy is written by `copy_with_history`, entry by entry with each entry's own compression, the history changed first. Unchecked: a base change of the file's saved state. Checked: an open file goes through the open document's warning, then a write-back; a closed file's history is read from the archive, and the warning's three choices act on it: Remove cuts the copy only; Don't Ask Again is recorded in the source file's own history.
+- **Save As uses Qt's own file dialog**, for the checkbox (PRD 11, question 1).
+- **Tests**: 9 more in `tests/test_history/test_privacy.py`, 20 in all: acceptance criterion 15, later saves and autosave, the undo past the floor, checked again, the cancelled Save As, Save As on a library file, Library Export unchecked and with a flatten, and library write-back never asking (criterion 14).
+
+### 9.3 The suite
+
+Steps 7 and 8 were committed together, because they change the same files; the suite at that commit is in Section 10.2.
+
+## 10. What step 8 built
+
+- **`snapmock/history/recovery.py`** (PRD 2.8). At startup, before the session restore, `find_orphans` looks at every working copy in the history folder. One whose owning process is still running is left alone: another Snapmockit holds it. One with nothing unsaved (its current change is its saved change, or an untitled document with only its base change) is deleted without asking. Each other one is offered: "Snapmockit closed unexpectedly. Recover the unsaved changes to login-bug.smk?", or "to an untitled document?", with Recover and Discard. Recover rebuilds the document at the working copy's current change in a new scene, and `Recorder.for_recovery` adopts the working copy, so the whole history comes back and the document is unsaved until its saved change is reached again. A library file is attached to the library again. Discard deletes the working copy. The session restore then finds a recovered file already open.
+- **Pruning** (PRD 6), in `HistoryStore.prune`, at every pack: File > Save, Save As, autosave and library write-back. Over the limit, branches off the current branch go first, oldest first, then the oldest changes of the current branch, the base change moving forward. The current change and every change after it stay. The size is measured as the file's pages less its free pages, so the file is compacted once, at the end.
+- **Preferences > Performance**: "Saved history size limit per file", Unlimited (0) or 10 MB steps up to 100,000 MB; and "Undo history limit" renamed "In-memory undo steps" (PRD 2.9). `tests/test_acceptance.py` lists the Performance rows by their new labels.
+- **Tests**: `tests/test_history/test_recovery_pruning.py`, 13 tests. Acceptance criteria 17 and 19, recovery of an untitled document, Discard, the cases deleted without asking, a running session's working copy left alone, Unlimited pruning nothing, pruning never past the current change, and the Performance rows.
+
+### 10.1 Decided in step 8
+
+- **Recovery comes before the session restore**, so a recovered file is not opened a second time from disk.
+- **"Recover Unsaved Changes"** is the question's title; an untitled document is named "an untitled document".
+- **A running process's working copy is never offered.** On Windows the liveness check asks the system for a handle, because `os.kill` ends a process there rather than probing it.
+- **Pruning measures the live size** rather than compacting after each deletion, which would rewrite the file once per change deleted.
+
+### 10.2 The suite
+
+At this commit: 2187 passed, 14 skipped, 2 deselected, in 7 minutes 50 seconds. Ruff and mypy strict clean. An earlier run hung at 46%: it had collected a test of mine before I fixed it to save before closing its tab, and the Unsaved Changes dialog waited.
 
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 1.9 | 12-04-26 19:21 | Claude (Claude Code) | Step 7 done under Doug's decision B (Section 9.2); step 8 done (Section 10). |
 | 1.8 | 12-04-26 18:51 | Claude (Claude Code) | Step 7 in progress: Section 9, the indicator, Clear History, the save warning and its raw-bytes tests; Save As waits on a decision (9.2). Section 8.2 moved before 8.3. |
 | 1.7 | 12-04-26 18:39 | Claude (Claude Code) | Step 6's display check passed (Section 8.3). |
 | 1.6 | 12-04-26 09:57 | Claude (Claude Code) | Step 6 done: Section 8, the history panel, click to move, Undo This Change and the dependency rule, thumbnails, five decisions (one a departure from PRD 11 question 5). |

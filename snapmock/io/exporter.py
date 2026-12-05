@@ -102,6 +102,9 @@ class ExportSettings:
     jpeg_quality: int = 90
     svg_embed_raster: bool = True
     pdf_page_size: PdfPageSize = PdfPageSize.CANVAS
+    include_history: bool = True
+    """The project format's Include History (Saved History PRD 2.6). Checked by default
+    each time the dialog opens; never read back from the remembered settings."""
 
     def to_dict(self) -> dict[str, object]:
         data = asdict(self)

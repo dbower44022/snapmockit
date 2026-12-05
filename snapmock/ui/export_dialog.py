@@ -331,6 +331,13 @@ class ExportDialog(QDialog):
         note = QLabel("Copies the project file to the chosen location, keeping it fully editable.")
         note.setWordWrap(True)
         layout.addWidget(note)
+        # Saved History PRD 2.6: checked by default, every time
+        self._smk_history = QCheckBox("Include History")
+        self._smk_history.setChecked(True)
+        self._smk_history.setToolTip(
+            "Unchecked, the copy keeps no history: undo in it starts at its present state."
+        )
+        layout.addWidget(self._smk_history)
         layout.addStretch(1)
         return page
 
@@ -422,6 +429,9 @@ class ExportDialog(QDialog):
             jpeg_quality=int(self._jpeg_quality.value()),
             svg_embed_raster=self._svg_embed.isChecked(),
             pdf_page_size=PdfPageSize(str(page_value)) if page_value else PdfPageSize.CANVAS,
+            include_history=self._smk_history.isChecked()
+            if hasattr(self, "_smk_history")
+            else True,
         )
 
     def region_rect(self) -> QRectF:

@@ -442,6 +442,17 @@ class AppSettings:
     def set_undo_limit(self, limit: int) -> None:
         self._qs.setValue("performance/undoLimit", _clamp(limit, 10, 1000))
 
+    def history_size_limit_mb(self) -> int:
+        """Saved history size limit per file (Saved History PRD 2.9): 0 is Unlimited."""
+        try:
+            value = int(self._qs.value("performance/historySizeLimitMb", 0))
+        except (TypeError, ValueError):
+            value = 0
+        return _clamp(value, 0, 100_000)
+
+    def set_history_size_limit_mb(self, limit: int) -> None:
+        self._qs.setValue("performance/historySizeLimitMb", _clamp(limit, 0, 100_000))
+
     def thumbnail_delay_ms(self) -> int:
         val = int(self._qs.value("performance/thumbnailDelayMs", THUMBNAIL_DELAY_DEFAULT_MS))
         return _clamp(val, 100, 2000)

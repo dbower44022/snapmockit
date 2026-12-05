@@ -95,6 +95,19 @@ class HistoryFormatError(RuntimeError):
     """The database was written by a newer history format than this version reads."""
 
 
+BASE_DESCRIPTION_PRUNED = "Start of history"
+"""The base change's description after pruning: the recorder's own, repeated here so the
+store need not import the recorder."""
+
+
+def history_size_limit_bytes() -> int:
+    """Preferences > Performance > Saved history size limit per file (PRD 2.9, 6), in
+    bytes; 0 for Unlimited."""
+    from snapmock.config.settings import AppSettings
+
+    return AppSettings().history_size_limit_mb() * 1024 * 1024
+
+
 def history_directory() -> Path:
     """The folder working copies live in: ``~/.local/share/Snapmockit/history/`` on Linux,
     the platform's generic application data folder elsewhere (PRD 5.1).
@@ -184,6 +197,61 @@ class HistoryStore:
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             self._conn.execute("VACUUM")
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def live_size_bytes(self) -> int:
+        """The size the file would have once compacted: its pages less the free ones."""
+        with self._lock:
+            pages = int(self._scalar("PRAGMA page_count") or 0)
+            free = int(self._scalar("PRAGMA freelist_count") or 0)
+            size = int(self._scalar("PRAGMA page_size") or 0)
+        return (pages - free) * size
+
+    def prune(self, limit_bytes: int, branch: list[int], current: int) -> bool:
+        """Bring the database under *limit_bytes* (PRD 6). *branch* is the current branch,
+        oldest first, redo changes included; *current* the change the document shows.
+
+        Branches off the current branch go first, oldest first; then the oldest changes
+        on the current branch, the base change moving forward to the state after the last
+        one deleted. Nothing from *current* on is deleted. Gives whether anything was."""
+        if limit_bytes <= 0 or self.live_size_bytes() <= limit_bytes:
+            return False
+        removed = False
+        on_branch = json.dumps(branch)
+        with self._lock:
+            roots = [
+                int(r[0])
+                for r in self._conn.execute(
+                    "SELECT change_id FROM changes WHERE parent_id IN "
+                    "(SELECT value FROM json_each(?)) AND change_id NOT IN "
+                    "(SELECT value FROM json_each(?)) ORDER BY change_id",
+                    (on_branch, on_branch),
+                ).fetchall()
+            ]
+        for root in roots:
+            doomed = json.dumps([root, *self.descendants(root)])
+            with self._lock, self._conn:
+                self._conn.execute(
+                    "DELETE FROM change_objects WHERE change_id IN "
+                    "(SELECT value FROM json_each(?))",
+                    (doomed,),
+                )
+                self._conn.execute(
+                    "DELETE FROM changes WHERE change_id IN (SELECT value FROM json_each(?))",
+                    (doomed,),
+                )
+            self.collect_garbage()
+            removed = True
+            if self.live_size_bytes() <= limit_bytes:
+                break
+        line = branch[: branch.index(current) + 1] if current in branch else []
+        index = 1
+        while self.live_size_bytes() > limit_bytes and index < len(line):
+            self.cut_at(line[index], BASE_DESCRIPTION_PRUNED, keep_later=True, compact=False)
+            index += 1
+            removed = True
+        if removed:
+            self.compact()
+        return removed
 
     def size_bytes(self) -> int:
         with self._lock:
@@ -480,29 +548,43 @@ class HistoryStore:
         with self._lock:
             return int(self._scalar("SELECT COUNT(*) FROM states") or 0)
 
-    def descendants(self, change_id: int) -> list[int]:
-        """Every change made after *change_id* on any branch that starts from it."""
+    def descendants(self, change_id: int, above_id: int | None = None) -> list[int]:
+        """Every change made after *change_id* on any branch that starts from it. With
+        *above_id*, only those reached through changes numbered above it: the changes
+        made after a Save As that left the history out (step 7, decision B)."""
+        floor = -1 if above_id is None else above_id
         with self._lock:
             rows = self._conn.execute(
                 "WITH RECURSIVE below(id) AS ("
-                " SELECT change_id FROM changes WHERE parent_id = ?"
+                " SELECT change_id FROM changes WHERE parent_id = ? AND change_id > ?"
                 " UNION ALL"
-                " SELECT c.change_id FROM changes c JOIN below ON c.parent_id = below.id)"
+                " SELECT c.change_id FROM changes c JOIN below ON c.parent_id = below.id"
+                " WHERE c.change_id > ?)"
                 " SELECT id FROM below",
-                (change_id,),
+                (change_id, floor, floor),
             ).fetchall()
         return [int(r[0]) for r in rows]
 
-    def cut_at(self, change_id: int, description: str, *, keep_later: bool = True) -> None:
+    def cut_at(
+        self,
+        change_id: int,
+        description: str,
+        *,
+        keep_later: bool = True,
+        above_id: int | None = None,
+        compact: bool = True,
+    ) -> None:
         """Make *change_id* the base change and delete everything before it (PRD 2.5, 2.7).
 
         The state after *change_id* becomes the new base change's after states. Every
         change before it, and every branch that does not start after it, is deleted; with
-        *keep_later* False the changes after it go too (Clear History). Unused states and
+        *keep_later* False the changes after it go too (Clear History), and with *above_id*
+        only the later changes numbered above it stay (:meth:`descendants`). Unused states and
         tiles are then deleted and the file compacted, so with ``secure_delete`` on, the
         removed content cannot be read from the raw bytes (PRD 3.3)."""
         states = self.states_at(change_id)
-        keep = {change_id, *(self.descendants(change_id) if keep_later else ())}
+        later = self.descendants(change_id, above_id) if keep_later else []
+        keep = {change_id, *later}
         keep_json = json.dumps(sorted(keep))
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM change_objects WHERE change_id = ?", (change_id,))
@@ -529,7 +611,17 @@ class HistoryStore:
                     "UPDATE meta SET value = '' WHERE key = ?", (META_SAVED_CHANGE,)
                 )
         self.collect_garbage()
-        self.compact()
+        if compact:
+            self.compact()
+
+    def close_as_file(self) -> None:
+        """Close a copy for packing into an archive: one file, no write-ahead log."""
+        with self._lock:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._conn.execute("PRAGMA journal_mode = DELETE")
+        self.close()
+        for suffix in ("-wal", "-shm"):
+            Path(str(self._path) + suffix).unlink(missing_ok=True)
 
     def collect_garbage(self) -> None:
         """Delete every state no change object uses, then every tile no state uses."""

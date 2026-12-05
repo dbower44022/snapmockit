@@ -349,6 +349,9 @@ class Recorder(QObject):
         self._undoes: dict[int, tuple[int, ...]] = {}
         self.thumbnails: dict[int, QImage] = {}
         self._suppressed_through = 0
+        # Save As with Include History unchecked (step 7, decision B): the change the
+        # bound file's history starts at, and the newest change id at that moment
+        self._floor: tuple[int, int] | None = None
         self._clean: int | None = None
         self._pending_keys: list[ObjectKey] = []
         self._document_id = ""
@@ -401,6 +404,29 @@ class Recorder(QObject):
         recorder = cls(scene)
         recorder._document_id = document_id or ""
         recorder._start_from_file(path, file_hash)
+        recorder._attach()
+        return recorder
+
+    @classmethod
+    def for_recovery(cls, scene: SnapScene, store: HistoryStore) -> Recorder:
+        """Adopt the working copy a session that did not close cleanly left behind (PRD
+        2.8): *scene* already shows its current change. The document is unsaved unless
+        the current change is the one last saved."""
+        recorder = cls(scene)
+        recorder._store = store
+        store.set_meta(META_OWNER_PID, str(os.getpid()))
+        recorder._document_id = store.document_id
+        recorder._next_id = store.max_change_id() + 1
+        for change_id, parent, description, kind in store.change_index():
+            recorder._note(change_id, parent, description, kind)
+        for change_id, created_at, sensitive, undoes in store.change_details():
+            recorder._detail(change_id, created_at, sensitive, undoes)
+        recorder._suppressed_through = store.get_meta_int(META_SENSITIVE_SUPPRESSED) or 0
+        recorder._current = store.get_meta_int(META_CURRENT_CHANGE)
+        saved = store.get_meta_int(META_SAVED_CHANGE)
+        recorder._clean = saved if saved in recorder._info else None
+        recorder._load_finished = True
+        recorder._ready.set()
         recorder._attach()
         return recorder
 
@@ -770,10 +796,14 @@ class Recorder(QObject):
         return any(c in self._sensitive for c in (*self.current_line(), *self.redo_line()))
 
     def needs_sensitive_prompt(self) -> bool:
-        """The history holds a sensitive change that "Don't Ask Again" does not cover:
-        one newer than the newest sensitive change when it was chosen (PRD 2.7)."""
+        """The history a save writes holds a sensitive change that "Don't Ask Again" does
+        not cover: one newer than the newest sensitive change when it was chosen (PRD
+        2.7). With a file floor, only the changes made after it are written."""
         self.ensure_loaded()
-        return any(c > self._suppressed_through for c in self._sensitive)
+        floor = self._suppressed_through
+        if self._floor is not None:
+            floor = max(floor, self._floor[1])
+        return any(c > floor for c in self._sensitive)
 
     def suppress_sensitive_prompt(self) -> None:
         """Don't Ask Again for This File: covers the sensitive changes that exist now."""
@@ -796,6 +826,43 @@ class Recorder(QObject):
         if cut is not None:
             self.cut_at(cut, keep_later=True)
 
+    def leave_history_out(self) -> None:
+        """Save As with Include History unchecked (PRD 2.6; step 7, decision B): the file
+        about to be bound gets a history of only the state now, and every later save to
+        it keeps only the changes made after this point. The open document keeps its
+        whole history."""
+        self.ensure_loaded()
+        if self._current is not None:
+            self._floor = (self._current, self._next_id - 1)
+
+    def include_history(self) -> None:
+        """Save As with Include History checked: the file gets the whole history again."""
+        self._floor = None
+
+    @property
+    def file_floor(self) -> int | None:
+        return None if self._floor is None else self._floor[0]
+
+    @property
+    def floor_state(self) -> tuple[int, int] | None:
+        """The file floor as it stands, to put back if a Save As does not happen."""
+        return self._floor
+
+    def restore_floor(self, state: tuple[int, int] | None) -> None:
+        self._floor = state
+
+    def _floor_point(self) -> int | None:
+        """Where a save with a file floor cuts: at the floor while the current change
+        follows it through changes made after it; otherwise at the current change, so an
+        undo past the floor saves a history that starts at the state shown."""
+        if self._floor is None:
+            return None
+        point, above = self._floor
+        line = self.current_line()
+        if point in line and all(c > above for c in line[line.index(point) + 1 :]):
+            return point
+        return self._current
+
     def clear_history(self) -> None:
         """File > Clear History (PRD 2.5): the current state becomes the only change."""
         if self._current is not None:
@@ -806,11 +873,25 @@ class Recorder(QObject):
         working copy now; the file follows at the next save. The commands held in memory
         are released, since their changes may be gone."""
         self.flush()
+        store = self._require_store()
+        store.cut_at(change_id, BASE_DESCRIPTION, keep_later=keep_later)
+        self._reload_index()
+        self._current = change_id if self._current not in self._info else self._current
+        self._write_current()
+        self._refresh_stack()
+
+    def _refresh_stack(self) -> None:
+        stack = self._scene.command_stack
+        if stack.recorder is self:
+            stack.refresh()
+
+    def _reload_index(self) -> None:
+        """Read the change index again after changes were deleted (a cut, pruning). The
+        commands held in memory are released, since their changes may be gone."""
         stack = self._scene.command_stack
         if stack.recorder is self:
             stack.release_memory()
         store = self._require_store()
-        store.cut_at(change_id, BASE_DESCRIPTION, keep_later=keep_later)
         self._info.clear()
         self._children.clear()
         self._when.clear()
@@ -826,10 +907,6 @@ class Recorder(QObject):
         # The file still holds the old history until the next save, so the document is
         # unsaved whether or not its saved change survived the cut
         self._clean = None
-        self._current = change_id if self._current not in self._info else self._current
-        self._write_current()
-        if stack.recorder is self:
-            stack.refresh()
 
     # ---- undo and redo by change record (PRD 4.4) ----
 
@@ -987,9 +1064,24 @@ class Recorder(QObject):
 
     # ---- saving ----
 
+    def _prune(self) -> None:
+        """Pruning at save (PRD 6), with a size limit set in Preferences."""
+        limit = store_module.history_size_limit_bytes()
+        current = self._current
+        if not limit or current is None:
+            return
+        store = self._require_store()
+        branch = [*self.current_line(), *self.redo_line()]
+        if store.prune(limit, branch, current):
+            clean = self._clean
+            self._reload_index()
+            self._clean = clean if clean in self._info else None
+            self._refresh_stack()
+
     def pack(self, state_hash: str) -> Path:
         """A consistent copy of the working copy, marked as saved now (PRD 5.3)."""
         self.flush()
+        self._prune()
         store = self._require_store()
         old_saved = store.get_meta(META_SAVED_CHANGE)
         old_hash = store.get_meta(META_SAVED_STATE_HASH)
@@ -1001,6 +1093,11 @@ class Recorder(QObject):
         finally:
             store.set_meta(META_SAVED_CHANGE, old_saved)
             store.set_meta(META_SAVED_STATE_HASH, old_hash)
+        point = self._floor_point()
+        if self._floor is not None and point is not None:
+            above = self._floor[1]
+            trim_pack(target, point, keep_later=True, above_id=above)
+            self._floor = (point, above)
         return target
 
     def saved(self, state_hash: str, path: Path) -> None:
@@ -1010,10 +1107,11 @@ class Recorder(QObject):
         store.set_meta(META_SAVED_STATE_HASH, state_hash)
         store.set_meta(META_DOCUMENT_PATH, str(path))
 
-    def for_copy(self) -> _CopySource:
-        """A source for writing a copy to another file: the copy carries the history, and
+    def for_copy(self, *, include_history: bool = True) -> _CopySource:
+        """A source for writing a copy to another file: the copy carries the history, or
+        with *include_history* False only a base change of the state now (PRD 2.6), and
         this document's own saved point and path stay as they are."""
-        return _CopySource(self)
+        return _CopySource(self, include_history=include_history)
 
     # ---- closing ----
 
@@ -1042,15 +1140,20 @@ class _CopySource:
     """:class:`Recorder` as the source of a copy written elsewhere (Save As on a library
     file, Library Export)."""
 
-    def __init__(self, recorder: Recorder) -> None:
+    def __init__(self, recorder: Recorder, *, include_history: bool = True) -> None:
         self._recorder = recorder
+        self._include = include_history
 
     @property
     def document_id(self) -> str:
         return self._recorder.document_id
 
     def pack(self, state_hash: str) -> Path:
-        return self._recorder.pack(state_hash)
+        packed = self._recorder.pack(state_hash)
+        current = self._recorder.current_change_id
+        if not self._include and current is not None:
+            trim_pack(packed, current, keep_later=False)
+        return packed
 
     def saved(self, state_hash: str, path: Path) -> None:
         """A copy does not move this document's saved point."""
@@ -1060,3 +1163,52 @@ def _same(old: Any, new: Any) -> bool:
     if old is None or new is None:
         return old is None and new is None
     return bool(canonical_json(old) == canonical_json(new))
+
+
+# ---- a packed or copied history (step 7) ------------------------------------------------
+
+
+def trim_pack(path: Path, point: int, *, keep_later: bool, above_id: int | None = None) -> None:
+    """Cut the history database at *path*, a pack or a copy, at *point* (PRD 2.6, 2.7)."""
+    store = HistoryStore(path)
+    try:
+        store.cut_at(point, BASE_DESCRIPTION, keep_later=keep_later, above_id=above_id)
+    finally:
+        store.close_as_file()
+
+
+def file_point(store: HistoryStore) -> int | None:
+    """The change a file's history was saved at: its state in the file."""
+    return (
+        store.get_meta_int(META_SAVED_CHANGE)
+        or store.get_meta_int(META_CURRENT_CHANGE)
+        or (store.max_change_id() or None)
+    )
+
+
+def file_needs_sensitive_prompt(store: HistoryStore) -> bool:
+    """A file's history holds a sensitive change its Don't Ask Again does not cover."""
+    suppressed = store.get_meta_int(META_SENSITIVE_SUPPRESSED) or 0
+    return any(sensitive and c > suppressed for c, _t, sensitive, _u in store.change_details())
+
+
+def file_suppress_sensitive_prompt(store: HistoryStore) -> None:
+    newest = max((c for c, _t, sensitive, _u in store.change_details() if sensitive), default=0)
+    store.set_meta(META_SENSITIVE_SUPPRESSED, str(newest))
+
+
+def file_remove_before_sensitive(store: HistoryStore) -> None:
+    """Remove History Before the Flatten on a file's history, as on an open document's."""
+    point = file_point(store)
+    if point is None:
+        return
+    sensitive = {c for c, _t, flag, _u in store.change_details() if flag}
+    found = [c for c in store.ancestry(point) if c in sensitive]
+    store.cut_at(found[-1] if found else point, BASE_DESCRIPTION, keep_later=True)
+
+
+def file_base_only(store: HistoryStore) -> None:
+    """Include History unchecked on a file's history: a base change of its state only."""
+    point = file_point(store)
+    if point is not None:
+        store.cut_at(point, BASE_DESCRIPTION, keep_later=False)

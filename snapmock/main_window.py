@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
     QFileDialog,
+    QGridLayout,
     QLabel,
     QMainWindow,
     QMenu,
@@ -503,6 +504,8 @@ class MainWindow(QMainWindow):
             self._setup_tray()
 
         if restore_session:
+            # Recovered documents first: the session restore then finds them open
+            self._offer_recovery()
             self._restore_session()
         if self._settings.show_welcome_at_startup():
             self.show_welcome()
@@ -2228,14 +2231,36 @@ class MainWindow(QMainWindow):
             return
         self._save_to(self._current_file)
 
+    INCLUDE_HISTORY_TEXT = "Include History"
+
+    def _ask_save_as(self) -> tuple[str, str, bool] | None:
+        """Save As's dialog: Qt's own, for its Include History checkbox (Saved History PRD
+        2.6, 11 question 1). Gives the path, the chosen filter and the checkbox, or None."""
+        dialog = QFileDialog(self, "Save Project")
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setNameFilters(
+            [f"{APP_NAME} Projects (*{PROJECT_EXTENSION})", f"Snagit Files (*{SNAGIT_EXTENSION})"]
+        )
+        include = QCheckBox(self.INCLUDE_HISTORY_TEXT, dialog)
+        include.setChecked(True)
+        include.setToolTip(
+            "Unchecked, the new file keeps no history from before this save: undo in it "
+            "starts here."
+        )
+        layout = dialog.layout()
+        if isinstance(layout, QGridLayout):
+            layout.addWidget(include, layout.rowCount(), 0, 1, -1)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.selectedFiles():
+            return None
+        return dialog.selectedFiles()[0], dialog.selectedNameFilter(), include.isChecked()
+
     def _file_save_as(self) -> None:
         """Save the current project to a new path."""
-        path_str, selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Save Project",
-            "",
-            f"{APP_NAME} Projects (*{PROJECT_EXTENSION});;Snagit Files (*{SNAGIT_EXTENSION})",
-        )
+        answer = self._ask_save_as()
+        if answer is None:
+            return
+        path_str, selected_filter, include_history = answer
         if not path_str:
             return
         path = Path(path_str)
@@ -2247,28 +2272,51 @@ class MainWindow(QMainWindow):
         doc = self._active_document
         if doc.is_library_file and not self._library.is_library_path(path):
             # Library files stay bound to the library; Save As writes a copy.
-            self._save_copy_to(path)
+            self._save_copy_to(path, include_history=include_history)
             return
-        self._save_to(path)
+        if path.suffix.lower() == SNAGIT_EXTENSION:
+            self._save_to(path)
+            return
+        # Step 7, decision B: unchecked, the file bound now starts its history here and
+        # later saves keep only what follows; checked, it gets the whole history again
+        recorder = doc.history
+        floor = recorder.floor_state
+        if include_history:
+            recorder.include_history()
+        else:
+            recorder.leave_history_out()
+        if not self._save_to(path):
+            # Still bound to the old file: its floor, if any, still holds
+            recorder.restore_floor(floor)
 
-    def _save_copy_to(self, path: Path) -> None:
+    def _save_copy_to(self, path: Path, *, include_history: bool = True) -> None:
+        doc = self._active_document
+        if (
+            path.suffix.lower() != SNAGIT_EXTENSION
+            and include_history
+            and not self._check_sensitive_history(doc)
+        ):
+            return
         try:
             if path.suffix.lower() == SNAGIT_EXTENSION:
                 save_snagx(self._scene, path)
             else:
-                # A copy carries the history; this document's own saved point stays
-                save_project(self._scene, path, history=self._active_document.history.for_copy())
+                # A copy carries the history, or only its present state; this document's
+                # own saved point stays
+                source = doc.history.for_copy(include_history=include_history)
+                save_project(self._scene, path, history=source)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Save Error", f"Could not save copy:\n{e}")
             return
         self._add_recent_file(path)
         self._status_bar.set_hint(f"Saved copy to {path.name}")
 
-    def _save_to(self, path: Path) -> None:
+    def _save_to(self, path: Path) -> bool:
+        """Save the active document to *path* and bind it there. Gives whether it saved."""
         if path.suffix.lower() != SNAGIT_EXTENSION and not self._check_sensitive_history(
             self._active_document
         ):
-            return
+            return False
         try:
             if path.suffix.lower() == SNAGIT_EXTENSION:
                 warnings = save_snagx(self._scene, path)
@@ -2282,7 +2330,7 @@ class MainWindow(QMainWindow):
                 save_project(self._scene, path, history=self._active_document.history)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Save Error", f"Could not save project:\n{e}")
-            return
+            return False
         doc = self._active_document
         doc.file_path = path
         doc.display_name = None
@@ -2292,6 +2340,7 @@ class MainWindow(QMainWindow):
         self._scene.command_stack.mark_clean()
         self._add_recent_file(path)
         self._update_title()
+        return True
 
     # ---- saved history privacy (Saved History PRD 2.4, 2.5, 2.7) ----
 
@@ -2581,6 +2630,8 @@ class MainWindow(QMainWindow):
             s.set_default_canvas_color(_as_color(changes["default_canvas_color"][1]))
         if "confirm_delete_layers" in changes:
             s.set_confirm_delete_layers(bool(changes["confirm_delete_layers"][1]))
+        if "history_size_limit_mb" in changes:
+            s.set_history_size_limit_mb(int(str(changes["history_size_limit_mb"][1])))
         if "undo_limit" in changes:
             s.set_undo_limit(int(str(changes["undo_limit"][1])))
             for doc in self._documents.documents:
@@ -2826,7 +2877,7 @@ class MainWindow(QMainWindow):
                 return
             settings = dialog.settings()
             if len(paths) == 1:
-                error = export_file(paths[0], dialog.output_path(), settings)
+                error = self._export_one(paths[0], dialog.output_path(), settings)
                 if error:
                     QMessageBox.warning(self, "Export", error)
                 else:
@@ -2837,6 +2888,65 @@ class MainWindow(QMainWindow):
         finally:
             scene.deleteLater()
         self._export_library_batch(paths, out_dir, settings, per_file_dialog=not apply_to_all)
+
+    def _export_one(self, path: Path, target: Path, settings: ExportSettings) -> str | None:
+        """One Library Export; the project format copies the file with its history, or
+        without it, after the flatten and erase warning (Saved History PRD 2.6, 2.7)."""
+        if settings.format is not ExportFormat.SMK:
+            return export_file(path, target, settings)
+        return self._export_project_copy(path, target, include_history=settings.include_history)
+
+    def _export_project_copy(
+        self, path: Path, target: Path, *, include_history: bool
+    ) -> str | None:
+        import tempfile
+        import zipfile
+
+        from snapmock.history.packing import copy_with_history, extract_history
+        from snapmock.history.recorder import (
+            file_base_only,
+            file_needs_sensitive_prompt,
+            file_remove_before_sensitive,
+            file_suppress_sensitive_prompt,
+        )
+        from snapmock.history.store import HistoryStore
+
+        if path.resolve() == target.resolve():
+            return None
+        # An open library file is written back first, so the copy is its present state
+        self._library.flush()
+        transform = file_base_only if not include_history else None
+        if include_history:
+            open_doc = self._documents.find_by_path(path)
+            if open_doc is not None:
+                if not self._check_sensitive_history(open_doc):
+                    return f"{path.name}: not exported"
+                # A removal or a Don't Ask Again reaches the file before it is copied
+                self._library.write_back(open_doc)
+            else:
+                with tempfile.TemporaryDirectory(prefix="snapmock-history-") as scratch:
+                    database = Path(scratch) / "history.db"
+                    needs = False
+                    if extract_history(path, database):
+                        store = HistoryStore(database)
+                        try:
+                            needs = file_needs_sensitive_prompt(store)
+                        finally:
+                            store.close()
+                if needs:
+                    choice = self._ask_sensitive_history()
+                    if choice is None:
+                        return f"{path.name}: not exported"
+                    if choice == self.SENSITIVE_REMOVE:
+                        transform = file_remove_before_sensitive
+                    elif choice == self.SENSITIVE_SUPPRESS:
+                        # The choice is the file's: recorded in its own history
+                        copy_with_history(path, path, file_suppress_sensitive_prompt)
+        try:
+            copy_with_history(path, target, transform)
+        except (OSError, zipfile.BadZipFile) as exc:
+            return f"{path.name}: could not write {target.name} ({exc})"
+        return None
 
     def _export_library_files_quick(self, paths: list[Path]) -> None:
         """Library panel > Export Quick (PNG): last-used PNG settings into a chosen directory."""
@@ -2893,7 +3003,7 @@ class MainWindow(QMainWindow):
                 finally:
                     scene.deleteLater()
             target = export_target(p, out_dir, file_settings)
-            error = export_file(p, target, file_settings)
+            error = self._export_one(p, target, file_settings)
             if error:
                 errors.append(error)
             else:
@@ -2950,6 +3060,51 @@ class MainWindow(QMainWindow):
         self._library_panel.show()
         self._library_panel.raise_()
         self._library_panel.select_path(doc.file_path)
+
+    def _offer_recovery(self) -> None:
+        """Crash recovery at startup (Saved History PRD 2.8): Recover or Discard each
+        working copy a session that did not close cleanly left with unsaved changes."""
+        from snapmock.history.recorder import Recorder
+        from snapmock.history.recovery import discard, find_orphans, rebuild
+
+        for orphan in find_orphans():
+            if not self._ask_recover(orphan.name):
+                discard(orphan)
+                continue
+            built = rebuild(orphan)
+            if built is None:
+                discard(orphan)
+                continue
+            scene, store = built
+            path = orphan.document_path
+            is_library = path is not None and self._library.is_library_path(path)
+            metadata = read_library_metadata(path) if is_library and path is not None else None
+            doc = Document(
+                scene,
+                file_path=path,
+                is_library_file=is_library,
+                display_name=(metadata or {}).get("display_name"),
+                library_metadata=metadata,
+                history=Recorder.for_recovery(scene, store),
+                parent=self,
+            )
+            self._add_document(doc)
+            if is_library:
+                self._library.attach_document(doc)
+            self._update_title()
+
+    def _ask_recover(self, name: str) -> bool:
+        """The recovery question of PRD 2.8: True for Recover, False for Discard."""
+        target = name or "an untitled document"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Recover Unsaved Changes")
+        box.setText(f"{APP_NAME} closed unexpectedly. Recover the unsaved changes to {target}?")
+        recover = box.addButton("Recover", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(recover)
+        box.exec()
+        return box.clickedButton() is recover
 
     def _restore_session(self) -> None:
         """Reopen the tabs from the previous session (Library PRD 11.2)."""

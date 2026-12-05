@@ -526,8 +526,23 @@ class PreferencesDialog(QDialog):
         self._undo_limit_spin = QSpinBox()
         self._undo_limit_spin.setRange(10, 1000)
         self._undo_limit_spin.setValue(s.undo_limit())
-        form.addRow("Undo history limit:", self._undo_limit_spin)
+        # Saved History PRD 2.9: the commands held in memory; undo past them continues
+        # through the saved history
+        form.addRow("In-memory undo steps:", self._undo_limit_spin)
         self._readers["undo_limit"] = self._undo_limit_spin.value
+
+        self._history_limit_spin = QSpinBox()
+        self._history_limit_spin.setRange(0, 100_000)
+        self._history_limit_spin.setSingleStep(10)
+        self._history_limit_spin.setSpecialValueText("Unlimited")
+        self._history_limit_spin.setSuffix(" MB")
+        self._history_limit_spin.setValue(s.history_size_limit_mb())
+        self._history_limit_spin.setToolTip(
+            "Over this size, a save removes the oldest saved history first. "
+            "Unlimited keeps everything."
+        )
+        form.addRow("Saved history size limit per file:", self._history_limit_spin)
+        self._readers["history_size_limit_mb"] = self._history_limit_spin.value
 
         self._thumbnail_delay_spin = QSpinBox()
         self._thumbnail_delay_spin.setRange(100, 2000)
