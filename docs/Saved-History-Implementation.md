@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-04-26 23:13 · Revision 2.0
+Last Updated: 12-08-26 00:08 · Revision 2.1
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -293,12 +293,15 @@ The suite at the close-out: 2190 passed, 23 skipped, 2 deselected in 464.43s (0:
 
 ### 12.2 The next required step
 
-Doug runs the final checklist. A pass closes the Saved History work; the release (version, changelog, tag, the Flatpak repository) is a separate step on Doug's request. Nothing has been pushed since 32ee0d3.
+Doug runs the final checklist (runbook page "Saved History final checklist", artifact FkRKPuV5t1u9dT1psVt2DH, 100 steps, written for commit 4049151). A pass closes the Saved History work; the release (version, changelog, tag, the Flatpak repository) is a separate step on Doug's request. Nothing has been pushed since 32ee0d3.
+
+**Status at 12-08-26 00:08:** the session closed for a reboot, on Doug's word. The checklist has not been run. The working tree is clean; ten commits on `main` are not pushed (they are safe in `~/.gitstore/Snagit_FOSS.git`). The runbook pages are published, so nothing in the session's scratch folder is needed.
 
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 2.1 | 12-08-26 00:08 | Claude (Claude Code) | Section 12.2: status at the close of the session, before a reboot; the checklist not yet run. |
 | 2.0 | 12-04-26 23:13 | Claude (Claude Code) | Step 10, the close-out: Section 12; the phase table complete; Saved History PRD 1.1 and Technical Architecture PRD 1.82 written; the final checklist published. |
 | 1.12 | 12-04-26 23:02 | Claude (Claude Code) | Step 9 done under Doug's decision A: three fixes, the benchmark moved to the home disk, every limit met (Section 11). |
 | 1.11 | 12-04-26 22:53 | Claude (Claude Code) | Step 9 measured (Section 11): two limits missed, a stop. The steps 7 and 8 display check folded into the final checklist, on Doug's word. |
