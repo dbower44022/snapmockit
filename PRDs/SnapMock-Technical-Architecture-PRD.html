@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.83</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.84</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.83</dd>
-    <dt>Last Updated</dt>    <dd>12-11-26 12:49</dd>
+    <dt>Document version</dt><dd>1.84</dd>
+    <dt>Last Updated</dt>    <dd>12-11-26 14:29</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.84</td>
+        <td class="nowrap">12-11-26 14:29</td>
+        <td>Doug Bower</td>
+        <td><strong>3.7</strong>: what draws in front follows the layers after every change. <code>SnapScene.restack</code> gives every top-level item the z-value of its layer's <code>z_base</code> plus its place in the layer's <code>item_ids</code>, after every push, undo and redo and every layer reorder (Doug's decision A of 12-11-26, over B, fixing Move to Layer alone). No new module.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.83</td>
         <td class="nowrap">12-11-26 12:49</td>
@@ -707,6 +714,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-11-26 14:29</td>
+        <td>3.7</td>
+        <td>Decision / Fixed</td>
+        <td><strong>Decision</strong> (12-11-26, Doug's option A, over B, which fixed Move to Layer alone): the z-values that decide what draws in front were set only when a file was opened and by the Arrange commands. A new item, Move to Layer, and a layer reorder left them alone, so a badge moved to an upper layer stayed behind the one in front of it (Doug's display check of 12-11-26, step 13), and a shape drawn on a new layer of an opened file could draw behind the layer below. The scene now restacks after every command, undo and redo (<code>CommandStack.stack_changed</code>) and every layer reorder. Measured: 5.4 ms a restack for 5,000 items in ten layers. Tests in <code>tests/test_undo_exactness.py</code>.</td>
+      </tr>
       <tr>
         <td class="nowrap">12-11-26 12:49</td>
         <td>3.7</td>

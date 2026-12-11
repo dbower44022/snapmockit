@@ -98,6 +98,11 @@ class SnapScene(QGraphicsScene):
         ):
             signal.connect(self.bump_content_revision)
         self.background_changed.connect(self.bump_content_revision)
+        # What draws in front follows the layers and each layer's item_ids after every
+        # change: a new item, Move to Layer and a layer reorder had left the z-values
+        # as opening the file set them (Doug's decision A of 12-11-26)
+        self._command_stack.stack_changed.connect(self.restack)
+        self._layer_manager.layers_reordered.connect(self.restack)
         self.border_changed.connect(self.bump_content_revision)
 
         # Create default layer
@@ -290,6 +295,16 @@ class SnapScene(QGraphicsScene):
         return [
             i for i in self.items() if isinstance(i, SnapGraphicsItem) and i.parentItem() is None
         ]
+
+    def restack(self) -> None:
+        """Give every top-level item the z-value of its layer and its place in that
+        layer's ``item_ids``, as opening a file does (Technical Architecture PRD 3.7)."""
+        by_id = {item.item_id: item for item in self.annotation_items()}
+        for layer in self._layer_manager.layers:
+            for index, item_id in enumerate(layer.item_ids):
+                item = by_id.get(item_id)
+                if item is not None and item.zValue() != layer.z_base + index:
+                    item.setZValue(layer.z_base + index)
 
     def all_annotation_items(self) -> list[SnapGraphicsItem]:
         """Every annotation item, groups and their members included."""

@@ -65,3 +65,32 @@ def test_undo_of_a_clamped_scale_gives_back_the_size(scene: SnapScene) -> None:
     command.redo()
     command.undo()
     assert emoji.serialize()["emoji_size"] == size
+
+
+def test_a_new_item_on_an_upper_layer_draws_in_front(scene: SnapScene) -> None:
+    """Doug's decision A of 12-11-26: stacking follows the layers after every change."""
+    below = _three(scene)
+    upper = scene.layer_manager.add_layer("Upper")
+    item = RectangleItem(QRectF(0, 0, 50, 50))
+    scene.command_stack.push(AddItemCommand(scene, item, upper.layer_id))
+    assert all(item.zValue() > other.zValue() for other in below)
+
+
+def test_move_to_an_upper_layer_draws_in_front(scene: SnapScene) -> None:
+    """Final display check of 12-11-26, step 13: the moved badge stayed in between."""
+    bottom, middle, top = _three(scene)
+    upper = scene.layer_manager.add_layer("Upper")
+    scene.command_stack.push(MoveItemToLayerCommand(scene, [middle], upper.layer_id))
+    assert middle.zValue() > top.zValue() > bottom.zValue()
+
+
+def test_reordering_the_layers_reorders_what_draws_in_front(scene: SnapScene) -> None:
+    from snapmock.commands.layer_commands import ReorderLayerCommand
+
+    lm = scene.layer_manager
+    lower = _three(scene)
+    upper = lm.add_layer("Upper")
+    item = RectangleItem(QRectF(0, 0, 50, 50))
+    scene.command_stack.push(AddItemCommand(scene, item, upper.layer_id))
+    scene.command_stack.push(ReorderLayerCommand(lm, upper.layer_id, 0))
+    assert all(item.zValue() < other.zValue() for other in lower)
