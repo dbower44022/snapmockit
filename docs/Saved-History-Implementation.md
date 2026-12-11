@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-11-26 14:29 · Revision 2.5
+Last Updated: 12-11-26 15:03 · Revision 2.6
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -152,6 +152,8 @@ The screenshot is one colour, so its 32 tiles are four distinct tiles: a full on
 **Fixed 12-11-26 12:49**, all six and the guide order in one stage, under Doug's choice of 12-11-26 (Technical Architecture PRD 1.83, 3.7). `OWN_UNDO_DEFECTS` is gone: the two-route test now compares every command's own undo with the document before it, and the two maskings in its `document_form` (the stale crop id and the sorted guides) are gone too. The table below is kept as the record of what was wrong.
 
 **Found by the display check of the fix, 12-11-26 14:29:** Move to Layer left the moved item behind the ones it should cover, because no change but opening a file and the Arrange commands set the z-values. Under Doug's decision A the scene now restacks after every change (Technical Architecture PRD 1.84, 3.7).
+
+**Display check passed 12-11-26 15:03:** Doug ran every step of the checklist (artifact V9sf36UT3TL1z5xrpVHQ8e, revision 1.1, 35 steps) on commit 977c02e.
 
 The two-route test compares each command's own undo with the document before the command. Six command classes do not restore it exactly. The change record does, so saved history does not repeat these; the test lists them in `OWN_UNDO_DEFECTS`. None is fixed here: each is a behaviour change outside this PRD, for Doug to schedule.
 
@@ -315,6 +317,7 @@ Doug runs the final checklist (runbook page "Saved History final checklist", art
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 2.6 | 12-11-26 15:03 | Claude (Claude Code) | Section 7.1: the display check of the fixes passed. |
 | 2.5 | 12-11-26 14:29 | Claude (Claude Code) | Section 7.1: the stacking finding of the display check, and the restack under decision A. |
 | 2.4 | 12-11-26 12:49 | Claude (Claude Code) | Section 7.1: the six older command undo defects and the guide order fixed. |
 | 2.3 | 12-10-26 23:09 | Claude (Claude Code) | Section 12.4: the final checklist passed, with section 7 run again on the fix. |
