@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-10-26 22:22 · Revision 2.2
+Last Updated: 12-10-26 23:09 · Revision 2.3
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -303,10 +303,15 @@ Doug runs the final checklist (runbook page "Saved History final checklist", art
 
 - **Section 7 step 6 (runbook step 44): the recovered document was not in front.** Doug saw the Welcome panel; after he closed it, a tab other than `privacy-copy` was in front. Cause: recovery runs before the session restore (PRD 2.8, as decided 12-04-26), so the recovered tab is first; the restore then made the previous clean session's active tab current (index 1 in Doug's settings, his one library file), and the Welcome panel, set to show at startup, opened over both. The recovery itself was not at fault. Fixed under Doug's decision A of 12-10-26: `MainWindow` makes the last recovered document active after the session restore and does not open the Welcome panel on that start (`_offer_recovery` now returns it). Saved History PRD 1.2 adds the rule to 2.8. Two tests in `tests/test_history/test_recovery_pruning.py`: the checklist's situation (a session tab at index 1, Welcome on) leaves the recovered tab in front with no Welcome panel, a test that fails without the fix; with nothing recovered, the Welcome panel still opens.
 
+### 12.4 The final checklist passed
+
+**12-10-26 23:09:** Doug reports every step completed successfully. Section 7 was run again from its first step on commit 220d8b5, through the restart runbook (artifact EaGpMa5MbEkzWwmG9rthQW), and at section 7 step 6 the recovered privacy-copy tab came to the front with no Welcome panel. Checked on the machine afterwards: the clean-up section ran (none of the test files or the test folder remain), and `~/.local/share/Snapmockit/history/` is empty, so no working copy was left behind this time. The one finding was step 44 (Section 12.3), fixed and passed. The Saved History work is complete. The release is a separate step, on Doug's request.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 2.3 | 12-10-26 23:09 | Claude (Claude Code) | Section 12.4: the final checklist passed, with section 7 run again on the fix. |
 | 2.2 | 12-10-26 22:22 | Claude (Claude Code) | Section 12.2: the push of 12-09-26. Section 12.3: the first checklist finding (section 7 step 6) and its fix under Doug's decision A; Saved History PRD 1.2. |
 | 2.1 | 12-08-26 00:08 | Claude (Claude Code) | Section 12.2: status at the close of the session, before a reboot; the checklist not yet run. |
 | 2.0 | 12-04-26 23:13 | Claude (Claude Code) | Step 10, the close-out: Section 12; the phase table complete; Saved History PRD 1.1 and Technical Architecture PRD 1.82 written; the final checklist published. |
