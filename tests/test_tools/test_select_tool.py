@@ -293,6 +293,7 @@ def test_delete_removes_the_group_with_its_members(qtbot: QtBot, scene: SnapScen
     layer = scene.layer_manager.active_layer
     assert layer is not None
     sm.select_items([group])
+    before = list(layer.item_ids)
     delete = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier)
     assert tool.key_press(delete)
     assert scene.annotation_items() == [c]
@@ -301,7 +302,8 @@ def test_delete_removes_the_group_with_its_members(qtbot: QtBot, scene: SnapScen
     scene.command_stack.undo()
     assert set(scene.annotation_items()) == {group, c}
     assert a.parentItem() is group
-    assert layer.item_ids == [c.item_id, group.item_id]
+    # Back in its old place, not on top (Saved History notes 7.1, fixed 12-11-26)
+    assert layer.item_ids == before
 
 
 # ---- the ΔX / ΔY readout while dragging (end-to-end pass finding 3) ----

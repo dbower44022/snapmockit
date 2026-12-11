@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-10-26 23:09 · Revision 2.3
+Last Updated: 12-11-26 12:49 · Revision 2.4
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -148,6 +148,8 @@ The screenshot is one colour, so its 32 tiles are four distinct tiles: a full on
 - **Tests**: `tests/test_history/test_restore.py`. All 49 classes, plus Flatten All and a property change on a group member: the document undone by the change record must equal the document before the command, and redo by record must equal the command's own result. Acceptance criteria 1 (undo and redo across close and reopen), 3 (more than 200 changes all undone after reopening, here 211) and 8 without the panel (a branch kept, Redo not reaching it).
 
 ### 7.1 Defects found in code older than this work
+
+**Fixed 12-11-26 12:49**, all six and the guide order in one stage, under Doug's choice of 12-11-26 (Technical Architecture PRD 1.83, 3.7). `OWN_UNDO_DEFECTS` is gone: the two-route test now compares every command's own undo with the document before it, and the two maskings in its `document_form` (the stale crop id and the sorted guides) are gone too. The table below is kept as the record of what was wrong.
 
 The two-route test compares each command's own undo with the document before the command. Six command classes do not restore it exactly. The change record does, so saved history does not repeat these; the test lists them in `OWN_UNDO_DEFECTS`. None is fixed here: each is a behaviour change outside this PRD, for Doug to schedule.
 
@@ -311,6 +313,7 @@ Doug runs the final checklist (runbook page "Saved History final checklist", art
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 2.4 | 12-11-26 12:49 | Claude (Claude Code) | Section 7.1: the six older command undo defects and the guide order fixed. |
 | 2.3 | 12-10-26 23:09 | Claude (Claude Code) | Section 12.4: the final checklist passed, with section 7 run again on the fix. |
 | 2.2 | 12-10-26 22:22 | Claude (Claude Code) | Section 12.2: the push of 12-09-26. Section 12.3: the first checklist finding (section 7 step 6) and its fix under Doug's decision A; Saved History PRD 1.2. |
 | 2.1 | 12-08-26 00:08 | Claude (Claude Code) | Section 12.2: status at the close of the session, before a reboot; the checklist not yet run. |

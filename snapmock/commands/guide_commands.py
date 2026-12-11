@@ -33,12 +33,16 @@ class RemoveGuideCommand(BaseCommand):
     def __init__(self, scene: SnapScene, guide: Guide) -> None:
         self._scene = scene
         self._guide = guide
+        self._index = -1
 
     def redo(self) -> None:
+        guides = self._scene.guides
+        self._index = guides.index(self._guide) if self._guide in guides else -1
         self._scene.remove_guide(self._guide)
 
     def undo(self) -> None:
-        self._scene.add_guide(self._guide)
+        # Back in its place in the guide list, as the change record puts it (notes 7.1)
+        self._scene.add_guide(self._guide, self._index)
 
     def touched_objects(self) -> list[ObjectKey]:
         return [GUIDES_KEY]

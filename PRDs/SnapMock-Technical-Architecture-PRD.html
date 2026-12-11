@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.82</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.83</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.82</dd>
-    <dt>Last Updated</dt>    <dd>12-04-26 23:12</dd>
+    <dt>Document version</dt><dd>1.83</dd>
+    <dt>Last Updated</dt>    <dd>12-11-26 12:49</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.83</td>
+        <td class="nowrap">12-11-26 12:49</td>
+        <td>Doug Bower</td>
+        <td><strong>3.7</strong>: every command's own undo now restores the document exactly, as the change record already did. Six command classes and the guide order were fixed together under Doug's choice of 12-11-26 (all six, one stage). The shared undo of a scale is the new module <code>snapmock/commands/geometry_state.py</code>, which <strong>Section 10</strong> gains; no new package and no new top-level module.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.82</td>
         <td class="nowrap">12-04-26 23:12</td>
@@ -700,6 +707,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-11-26 12:49</td>
+        <td>3.7</td>
+        <td>Fixed</td>
+        <td>Found by the saved history's two-route test (Saved History implementation notes, Section 7.1) and fixed 12-11-26. <code>RemoveItemCommand</code> and <code>MoveItemToLayerCommand</code> put items back in their old place in the stacking order, not on top. <code>CropCanvasCommand</code> takes a removed item's id out of its layer's <code>item_ids</code> and puts it back in place on undo. <code>DuplicateLayerCommand</code> makes the layer active before it active again, not the duplicated one. <code>ScaleGeometryCommand</code> and <code>ResizeImageCommand</code> record the attributes a scale changes and restore them, where they had divided by the factor (which drifted and could not give back what a clamp cut off) or copied back only some of them; <code>ResizeImageCommand._restore_geometry</code> is no longer called. <code>RemoveGuideCommand</code> puts a guide back in its place in the guide list (<code>SnapScene.add_guide</code> takes an index). Tests: <code>tests/test_history/test_restore.py</code> compares every command's own undo with the document before it, with no exceptions left, and <code>tests/test_undo_exactness.py</code>. Two older tests had written down the old order as expected and now expect the order before the delete: <code>test_delete_removes_a_selected_guide_and_lock_hide_and_clear_let_it_go</code> and <code>test_delete_removes_the_group_with_its_members</code>.</td>
+      </tr>
       <tr>
         <td class="nowrap">12-04-26 23:12</td>
         <td>4.5</td>
@@ -2638,6 +2651,7 @@ docstring.</p>
         canvas_transform_commands.py # Canvas transform commands — rotate and flip the entire…
         eyedropper_commands.py    # Apply Eyedropper Color of Blur PRD 6.2, one entry for a whole selection
         geometry_commands.py      # Geometry commands — the point edits of Basic Shape PRD 11.3 to 11.5
+        geometry_state.py         # The exact undo of a scale: the attributes it changed, put back (3.7)
         group_commands.py         # Group commands — Group and Ungroup of General UI PRD 3.6, both undoable
         guide_commands.py         # Guide commands — undoable add, move, remove, and clear of guides
         layer_commands.py         # Layer commands — undoable layer add, remove, reorder,…

@@ -75,11 +75,13 @@ class DuplicateLayerCommand(BaseCommand):
         self._source_id = layer_id
         self._layer: Layer | None = None
         self._clones: list[SnapGraphicsItem] = []
+        self._active_before: str | None = None
 
     def redo(self) -> None:
         source = self._mgr.layer_by_id(self._source_id)
         if source is None:
             return
+        self._active_before = self._mgr.active_layer_id
         if self._layer is None:
             self._layer = source.clone()
             self._layer.item_ids = []
@@ -105,7 +107,11 @@ class DuplicateLayerCommand(BaseCommand):
                 self._scene.removeItem(clone)
         self._layer.item_ids.clear()
         self._mgr.remove_layer(self._layer.layer_id)
-        self._mgr.set_active(self._source_id)
+        # The layer active before, which need not be the one duplicated (notes 7.1)
+        before = self._active_before
+        self._mgr.set_active(
+            before if before and self._mgr.layer_by_id(before) else self._source_id
+        )
 
     def touched_objects(self) -> list[ObjectKey]:
         keys = [CANVAS_KEY, *item_objects(self._clones)]

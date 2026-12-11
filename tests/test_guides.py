@@ -533,7 +533,8 @@ def test_delete_removes_a_selected_guide_and_lock_hide_and_clear_let_it_go(
     assert scene.guides == [Guide(V, 300.0)]
     assert view.selected_guide is None
     scene.command_stack.undo()
-    assert scene.guides == [Guide(V, 300.0), Guide(H, 200.0)]
+    # Back in its place in the list (Saved History notes 7.1, fixed 12-11-26)
+    assert scene.guides == [Guide(H, 200.0), Guide(V, 300.0)]
     view.select_guide(Guide(V, 300.0))
     view.set_guides_locked(True)
     assert view.selected_guide is None

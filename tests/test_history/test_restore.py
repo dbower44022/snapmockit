@@ -90,19 +90,13 @@ def _normal(value: Any) -> Any:
 def document_form(scene: SnapScene) -> dict[str, Any]:
     """The document as a file holds it, with pixels compared as pixels, not PNG bytes."""
     lm = scene.layer_manager
-    present = {item.item_id for item in scene.annotation_items()}
     layers = []
     for layer in lm.layers:
-        entry = layer_entry(layer)
-        # CropCanvasCommand leaves the id of an item it removed in its layer's list; the
-        # change record does not repeat that, and the id names nothing in the document
-        entry["item_ids"] = [i for i in entry["item_ids"] if i in present]
-        layers.append(entry)
+        layers.append(layer_entry(layer))
     return {
         "canvas": canvas_entry(scene),
         "active": lm.active_layer_id,
-        # Guide order means nothing; a command's own undo appends where a record restores
-        "guides": sorted(str(g.to_dict()) for g in scene.guides),
+        "guides": [g.to_dict() for g in scene.guides],
         "layers": layers,
         "items": {
             # Stacking is the order of each layer's item_ids, compared with the layers; the
@@ -139,18 +133,6 @@ ALL = {cls.__name__: f for cls, f in SCENARIOS.items() if cls is not RestoreStat
 ALL.update(EXTRA_SCENARIOS)
 
 
-OWN_UNDO_DEFECTS = {
-    # Found by this test, in code older than saved history; the change record restores
-    # the document exactly (implementation notes, step 5)
-    "ScaleGeometryCommand": "undo divides by the factor, and a clamped stroke drifts",
-    "ResizeImageCommand": "undo leaves emoji size, callout borders and text min width scaled",
-    "DuplicateLayerCommand": "undo activates the source layer, not the layer active before",
-    "RemoveItemCommand": "undo puts the item at the top of its layer, not back in its place",
-    "MoveItemToLayerCommand": "undo puts the items at the top of their old layers",
-    "MacroCommand": "the scenario's removes put the items back at the top of the layer",
-}
-
-
 @pytest.mark.parametrize("name", list(ALL))
 def test_undo_by_record_equals_undo_by_command(
     qapp: QApplication, scene: SnapScene, name: str
@@ -165,8 +147,9 @@ def test_undo_by_record_equals_undo_by_command(
         stack.push(command)
         after = document_form(scene)
         stack.undo()
-        if name not in OWN_UNDO_DEFECTS:
-            _same(original, document_form(scene), "undo by command")
+        # Every command's own undo restores the document exactly; six did not until
+        # 12-11-26 (implementation notes, Section 7.1)
+        _same(original, document_form(scene), "undo by command")
         stack.redo()
         # Past the commands held in memory, undo goes through the change record
         stack._drop_all()  # noqa: SLF001

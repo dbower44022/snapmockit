@@ -12,6 +12,7 @@ from snapmock.history.records import CANVAS_KEY, ObjectKey, item_objects, unique
 from snapmock.items.base_item import SnapGraphicsItem
 
 if TYPE_CHECKING:
+    from snapmock.commands.geometry_state import ScaledState
     from snapmock.core.scene import SnapScene
     from snapmock.items.raster_region_item import RasterRegionItem
 
@@ -29,8 +30,9 @@ class CropCanvasCommand(BaseCommand):
         self._item_positions: list[tuple[SnapGraphicsItem, QPointF]] = [
             (gitem, QPointF(gitem.pos())) for gitem in scene.annotation_items()
         ]
-        # Track items removed because they were entirely outside the crop
-        self._removed_items: list[tuple[SnapGraphicsItem, str]] = []
+        # Track items removed because they were entirely outside the crop, each with its
+        # layer and its place in that layer's item_ids
+        self._removed_items: list[tuple[SnapGraphicsItem, str, int]] = []
         # Images cut at the new edge, with the pixels they had (Navigation PRD 7.6)
         self._clipped: list[tuple[RasterRegionItem, QPixmap]] = []
 
@@ -45,11 +47,24 @@ class CropCanvasCommand(BaseCommand):
         for gitem, _orig_pos in self._item_positions:
             item_rect = gitem.sceneBoundingRect()
             if not new_rect.intersects(item_rect):
-                self._removed_items.append((gitem, gitem.layer_id))
+                self._removed_items.append((gitem, gitem.layer_id, self._index_of(gitem)))
                 self._scene.removeItem(gitem)
+        # Their ids leave their layers' item_ids too, which named items the document
+        # no longer had (Saved History notes 7.1)
+        lm = self._scene.layer_manager
+        for gitem, layer_id, _index in self._removed_items:
+            layer = lm.layer_by_id(layer_id)
+            if layer is not None and gitem.item_id in layer.item_ids:
+                layer.item_ids.remove(gitem.item_id)
 
         self._clip_images(new_rect)
         self._scene.set_canvas_size(self._crop_rect.size())
+
+    def _index_of(self, gitem: SnapGraphicsItem) -> int:
+        layer = self._scene.layer_manager.layer_by_id(gitem.layer_id)
+        if layer is None or gitem.item_id not in layer.item_ids:
+            return -1
+        return layer.item_ids.index(gitem.item_id)
 
     def _clip_images(self, canvas: QRectF) -> None:
         """Cut every image that crosses the new edge to the canvas (Navigation PRD 7.6;
@@ -87,10 +102,15 @@ class CropCanvasCommand(BaseCommand):
             image.pixmap = pixmap
         self._clipped.clear()
 
-        # Re-add removed items
-        for gitem, layer_id in self._removed_items:
+        # Re-add removed items, each in its old place, lowest first
+        lm = self._scene.layer_manager
+        for gitem, layer_id, index in sorted(self._removed_items, key=lambda r: r[2]):
             gitem.layer_id = layer_id
             self._scene.addItem(gitem)
+            layer = lm.layer_by_id(layer_id)
+            if layer is not None and gitem.item_id not in layer.item_ids:
+                ids = layer.item_ids
+                ids.insert(index if 0 <= index <= len(ids) else len(ids), gitem.item_id)
         self._removed_items.clear()
 
         # Restore original positions
@@ -242,13 +262,18 @@ class ResizeImageCommand(BaseCommand):
             (gitem, QPointF(gitem.pos()), gitem.serialize()) for gitem in scene.annotation_items()
         ]
         self._old_border_width = scene.border_width
+        # What each item's scale changed, for an exact undo (Saved History notes 7.1)
+        self._scaled: list[ScaledState] = []
 
     def redo(self) -> None:
+        from snapmock.commands.geometry_state import scale_recording
+
         sx = self._new_size.width() / max(self._old_size.width(), 1)
         sy = self._new_size.height() / max(self._old_size.height(), 1)
+        self._scaled = []
         for gitem, orig_pos, _snapshot in self._item_snapshots:
             gitem.setPos(orig_pos.x() * sx, orig_pos.y() * sy)
-            gitem.scale_geometry(sx, sy)
+            self._scaled.append(scale_recording(gitem, sx, sy))
         self._scene.set_canvas_size(self._new_size)
         # The canvas border scales with the content, as the stroke widths and font sizes
         # already do (Navigation PRD 10.7); a border that existed never scales away.
@@ -259,17 +284,15 @@ class ResizeImageCommand(BaseCommand):
     def undo(self) -> None:
         self._scene.set_canvas_size(self._old_size)
         self._scene.set_border_width(self._old_border_width)
-        from snapmock.io.project_serializer import ITEM_REGISTRY
+        from snapmock.commands.geometry_state import restore_scaled
 
-        for gitem, orig_pos, snapshot in self._item_snapshots:
+        for gitem, orig_pos, _snapshot in self._item_snapshots:
             gitem.setPos(orig_pos)
-            # Restore geometry from snapshot
-            item_type = snapshot.get("type", "")
-            cls = ITEM_REGISTRY.get(item_type)
-            if cls is not None:
-                restored = cls.deserialize(snapshot)
-                # Copy geometry from restored to existing item via serialize/apply
-                self._restore_geometry(gitem, restored)
+        # Every value a scale changed, put back as it was; _restore_geometry below copied
+        # only some of them and is no longer called (Saved History notes 7.1)
+        for state in self._scaled:
+            restore_scaled(state)
+        self._scaled = []
 
     @staticmethod
     def _restore_geometry(target: SnapGraphicsItem, source: SnapGraphicsItem) -> None:

@@ -372,9 +372,13 @@ class SnapScene(QGraphicsScene):
     def guides(self) -> list[Guide]:
         return list(self._guides)
 
-    def add_guide(self, guide: Guide) -> None:
+    def add_guide(self, guide: Guide, index: int = -1) -> None:
+        """Add *guide* at the end, or at *index* in the guide list when one is given."""
         if guide not in self._guides:
-            self._guides.append(guide)
+            if 0 <= index <= len(self._guides):
+                self._guides.insert(index, guide)
+            else:
+                self._guides.append(guide)
             self._guides_did_change()
 
     def remove_guide(self, guide: Guide) -> None:
