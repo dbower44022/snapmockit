@@ -503,11 +503,17 @@ class MainWindow(QMainWindow):
             self._capture.hotkeys_changed.connect(self._sync_capture_shortcuts)
             self._setup_tray()
 
+        recovered: Document | None = None
         if restore_session:
             # Recovered documents first: the session restore then finds them open
-            self._offer_recovery()
+            recovered = self._offer_recovery()
             self._restore_session()
-        if self._settings.show_welcome_at_startup():
+        if recovered is not None:
+            # The recovered work is what the user came back for: its tab is in front,
+            # and the Welcome panel stays closed this start (Saved History PRD 2.8,
+            # Doug's decision A of 12-10-26)
+            self._documents.set_active(recovered)
+        elif self._settings.show_welcome_at_startup():
             self.show_welcome()
 
     def _apply_first_run_defaults(self) -> None:
@@ -3061,12 +3067,16 @@ class MainWindow(QMainWindow):
         self._library_panel.raise_()
         self._library_panel.select_path(doc.file_path)
 
-    def _offer_recovery(self) -> None:
+    def _offer_recovery(self) -> Document | None:
         """Crash recovery at startup (Saved History PRD 2.8): Recover or Discard each
-        working copy a session that did not close cleanly left with unsaved changes."""
+        working copy a session that did not close cleanly left with unsaved changes.
+
+        Returns the last document recovered, or None when nothing was.
+        """
         from snapmock.history.recorder import Recorder
         from snapmock.history.recovery import discard, find_orphans, rebuild
 
+        last: Document | None = None
         for orphan in find_orphans():
             if not self._ask_recover(orphan.name):
                 discard(orphan)
@@ -3092,6 +3102,8 @@ class MainWindow(QMainWindow):
             if is_library:
                 self._library.attach_document(doc)
             self._update_title()
+            last = doc
+        return last
 
     def _ask_recover(self, name: str) -> bool:
         """The recovery question of PRD 2.8: True for Recover, False for Discard."""

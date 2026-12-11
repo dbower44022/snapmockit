@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Saved History</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.1</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.2</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>Snapmockit (import package <code>snapmock</code>) — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Undo history saved inside the project file · History panel · Selective undo · Crash recovery · History privacy</dd>
-    <dt>Document version</dt><dd>1.1</dd>
-    <dt>Last Updated</dt>    <dd>12-04-26 23:11</dd>
+    <dt>Document version</dt><dd>1.2</dd>
+    <dt>Last Updated</dt>    <dd>12-10-26 22:22</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.2</td>
+        <td class="nowrap">12-10-26 22:22</td>
+        <td>Doug Bower</td>
+        <td>Found by the final checklist (section 7 step 6): a recovered document was hidden behind the session's active tab and the Welcome panel. <strong>2.8</strong>, decision A by Doug on 12-10-26: the recovered tab comes to the front, and the Welcome panel stays closed on that start.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.1</td>
         <td class="nowrap">12-04-26 23:11</td>
@@ -62,6 +69,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-10-26 22:22</td>
+        <td>2.8</td>
+        <td>Decision / Added</td>
+        <td><strong>Decision</strong> (12-10-26, Doug's option A, over B, the recovered tab in front but the Welcome panel still opening on top): the new 2.8 paragraph on which tab is in front. Found by the final checklist, section 7 step 6: recovery ran before the session restore (as decided 12-04-26), and the restore then made the previous session's active tab current, and the Welcome panel opened over both.</td>
+      </tr>
       <tr>
         <td class="nowrap">12-04-26 23:11</td>
         <td>2.6</td>
@@ -341,6 +354,7 @@
   <li><strong>Recover</strong> opens the document and replays the changes after the last save, leaving the document dirty, so the user decides whether to save.</li>
   <li><strong>Discard</strong> deletes the working copy.</li>
 </ul>
+<p>After the session's tabs reopen, the recovered document's tab is in front; with more than one, the last recovered. The Welcome panel does not open on a start that recovered a document, whatever its "show at startup" setting.</p>
 <p>An untitled document that was never saved is recovered as a new untitled document. This recovery sits beside autosave, which still runs every 2 minutes for files that have a path.</p>
 
 <h3 id="s2-9">Preferences</h3>

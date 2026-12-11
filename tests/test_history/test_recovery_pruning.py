@@ -156,6 +156,50 @@ class TestRecovery:
         for d in window.documents.documents:
             d.scene.command_stack.mark_clean()
 
+    def test_the_recovered_tab_is_in_front_over_the_session_and_welcome(
+        self, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PRD 2.8, Doug's decision A of 12-10-26 (final checklist section 7 step 6):
+        the session restore's active tab and the Welcome panel do not hide the recovered
+        document."""
+        other = tmp_path / "other.smk"
+        save_project(SnapScene(400, 300), other)
+        settings = AppSettings()
+        settings.set_session_open_files([str(other)])
+        settings.set_session_active_index(1)
+        settings.set_show_welcome_at_startup(True)
+        doc = Document(SnapScene(400, 300))
+        _add(doc.scene, ArrowItem(QLineF(0, 0, 50, 10)))
+        file = tmp_path / "privacy-copy.smk"
+        save_project(doc.scene, file, history=doc.history)
+        doc.scene.command_stack.mark_clean()
+        _add(doc.scene, ArrowItem(QLineF(0, 0, 80, 20)), 100, 100)
+        _crash(doc)
+        monkeypatch.setattr(MainWindow, "_ask_recover", lambda _s, _n: True)
+        window = MainWindow(restore_session=True)
+        qtbot.addWidget(window)
+        try:
+            paths = [d.file_path for d in window.documents.documents]
+            assert paths == [file, other], "both tabs open"
+            active = window.documents.active
+            assert active is not None and active.file_path == file
+            assert not window.welcome_is_showing()
+        finally:
+            for d in window.documents.documents:
+                d.scene.command_stack.mark_clean()
+
+    def test_the_welcome_panel_still_shows_when_nothing_is_recovered(
+        self, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        AppSettings().set_show_welcome_at_startup(True)
+        doc = Document(SnapScene(400, 300))
+        _add(doc.scene, ArrowItem(QLineF(0, 0, 50, 10)))
+        _crash(doc)
+        monkeypatch.setattr(MainWindow, "_ask_recover", lambda _s, _n: False)
+        window = MainWindow(restore_session=True)
+        qtbot.addWidget(window)
+        assert window.welcome_is_showing()
+
     def test_discard_at_startup(self, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
         doc = Document(SnapScene(400, 300))
         _add(doc.scene, ArrowItem(QLineF(0, 0, 50, 10)))
