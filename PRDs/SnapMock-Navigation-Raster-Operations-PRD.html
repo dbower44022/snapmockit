@@ -16,7 +16,7 @@
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Select / Move · Pan · Zoom · Raster selection · Crop · Resize canvas · Border · Copy, cut, paste, duplicate</dd>
     <dt>Document version</dt><dd>1.18</dd>
-    <dt>Last Updated</dt>    <dd>12-11-26 01:05</dd>
+    <dt>Last Updated</dt>    <dd>12-11-26 01:07</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -43,98 +43,98 @@
         <td class="nowrap">11-07-26 01:43</td>
         <td>Doug Bower</td>
         <td><strong>5.5.6</strong> (new): a right-click on the canvas while a raster or lasso selection shows opens a menu of Cut, Copy, Delete, and Deselect, each running what its key does (Doug's request and decision A of 11-07-26, over B, Cut and Copy only). Built in <code>snapmock/ui/context_menus.py</code> (<code>build_raster_selection_context_menu</code>) and the two tools' <code>context_menu</code>; tests in <code>tests/test_raster_selection_context_menu.py</code>.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.16</td>
         <td class="nowrap">11-07-26 00:53</td>
         <td>Doug Bower</td>
         <td><strong>5.5.2, 5.5.5</strong>: Delete with a raster or lasso selection erases its pixels to transparency without copying them (new 5.5.5), and a screenshot document's transparent canvas colour makes what Cut and Delete erase show as the checkerboard (Doug's decision A of 11-07-26: a cut from a screenshot showed white, the canvas colour beneath, where transparency was expected, and Delete with a marquee deleted the object selected before it and left the image alone). Technical Architecture PRD 1.80.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.15</td>
         <td class="nowrap">11-06-26 00:01</td>
         <td>Doug Bower</td>
         <td><strong>2.5.1, 2.5.2</strong>: a corner or edge handle changes a shape's own measurements and keeps its stroke width, corner rounding, arrowheads, and blur strength, where it had scaled the shape like an image (Technical Architecture PRD 1.78; Doug's decision A of 11-05-26: a placed shape, deselected and reselected, stretched like a picture under the resize handles, its border and corners growing with it, where the same shape being drawn changed size with its border fixed.)</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.14</td>
         <td class="nowrap">09-25-26 21:33</td>
         <td>Doug Bower</td>
         <td>The item lock (General UI PRD 2.61; Technical Architecture PRD 1.73; Doug's decision B of 09-25-26). The item's own lock, and its group's, join the layer's as a cause in this section, with one difference: a locked layer's item is passed over by every selection as <strong>2.2.2</strong> and <strong>2.3</strong> say, while an item locked on its own is selected and then refused. <strong>2.2.2</strong>: a click on a locked item selects it and begins no move; the hover cursor over it is the forbidden cursor. <strong>2.3</strong>: the rubber band takes a locked item. <strong>2.4</strong>: a drag and the arrow keys move the unlocked items of the selection and leave a locked one where it is, silently; a selection locked through and through moves nothing. <strong>2.5</strong>: the handles of such a selection draw grey with a solid frame and a drag on them does nothing; in a mixed selection a resize or a rotation reaches the unlocked items. <strong>2.7</strong>: Delete and Cut skip a locked item silently, as they skip a locked layer's. <strong>2.8</strong>: the hint over a locked item reads "This item is locked. Unlock it to move or edit it."; over a locked layer's item it reads as before. <strong>8.4</strong> stands: Resize Image, Crop, the merges, and Renumber All Steps still act on a locked item, since the lock prevents interactive editing, not programmatic operations.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.13</td>
         <td class="nowrap">09-25-26 12:07</td>
         <td>Doug Bower</td>
         <td>Defect in the 11:03 build, found by Doug at once: Edit &gt; Paste raised <code>TypeError</code>, because the action's <code>triggered</code> signal passes its checked flag as the first positional argument and the handler took the anchor point there. The anchor is keyword-only now, and a test triggers the menu action. No change to the sections.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.12</td>
         <td class="nowrap">09-25-26 11:03</td>
         <td>Doug Bower</td>
         <td><strong>5.5.3, 9.3.1, 9.3.3, 9.3.4</strong> built as written, by Doug's request of 09-25-26: Paste puts the content where the pointer is. Until now items landed ten pixels from the original, a raster at its source rectangle, and an image or text at the viewport centre. The cursor position is the pointer's last position over the canvas viewport; the top-left corner of the pasted content (the joint bounding box of several items, their arrangement kept) lands there. Two cases the sections leave open, decided here: when the pointer is not over the canvas (Edit &gt; Paste, the Welcome card, a shortcut pressed with the pointer elsewhere) the top-left corner goes to the viewport centre; a Paste chosen from a canvas or item context menu lands at the right-click point, since by then the pointer is over the menu. <strong>9.4</strong>, Paste in Place, unchanged for items and for a raster with a source rectangle; content with no original position lands where Paste would put it. Pasted items are now selected under the Select tool, as 9.3.1 says. The AddItemCommand per item stands in for the MacroCommand of 9.3.1, as before.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.11</td>
         <td class="nowrap">09-24-26 23:29</td>
         <td>Doug Bower</td>
         <td><strong>9.1</strong>, Copy with nothing selected: was a no-op with the menu row grayed out; now the whole canvas, flattened, goes to both clipboards, the system one as a PNG and the internal one as a raster, so a capture is one key from a document. A new Copy All (Ctrl+Shift+C) does the same whatever is selected. Doug's decision A of 09-24-26, recorded in full in General UI PRD 2.55 with the Select All half: Select All is a raster selection of the whole canvas, made through the Raster Selection tool's new <code>select_rect</code> (at first only when the active layer held nothing selectable; always since General UI PRD 2.57, Doug's decision B of 09-25-26), and Crop to Canvas moves to Ctrl+Shift+X. On 09-25-26, with a border on Doug's display: both cover the output rectangle of 10.2, the border and its shadow included, as the PNG export does, so the flattened copy of a bordered capture is what the export would write; the <strong>10.7</strong> row for Copy, Cut and Paste says so. A dragged raster selection still stays inside the canvas.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.10</td>
         <td class="nowrap">09-21-26 16:24</td>
         <td>Doug Bower</td>
         <td>Doug's display run of 09-21-26 on Section 10, and the one defect it found: activating the Border tool a second time raised <code>RuntimeError: wrapped C/C++ object of type QSpinBox has been deleted</code>. The Tool Options Bar retires its widgets with <code>deleteLater</code> when it rebuilds, and <code>ToolManager.activate</code> calls the tool's <code>activate</code> before the new widgets exist; the Border tool was the only tool that read its own bar widgets from <code>activate</code>. Fixed in <code>tools/border_tool.py</code>: the references are dropped on <code>deactivate</code> and every read passes through a liveness check, since the scene's border signal can also reach the tool between a clear and a rebuild. Recorded in <code>docs/Border-Tool-Implementation.md</code> Section 5, with a test that fails with the fix backed out. No change to Section 10 itself.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.9</td>
         <td class="nowrap">09-21-26 16:06</td>
         <td>Doug Bower</td>
         <td>Section 10 built (<code>docs/Border-Tool-Implementation.md</code>), with one departure. <strong>10.5 and 10.6, departure:</strong> the border's shadow colour, offset and blur are five rows in the Property Panel's Canvas section beside the other border rows, not rows of the shared Shadow section, which is driven by the current selection and has no document-level mode; the Tool Options Bar keeps the Shadow checkbox as written, every edit is one SetCanvasBorderCommand, and the capability is whole. Everything else in Section 10 is met: the border as four scene properties, the ring outside the canvas rectangle, the output rectangle that six render surfaces now ask for, the twenty-second tool at Shift+B with no canvas interaction, the <code>border</code> block in the project manifest with <code>format_version</code> unchanged, the flattening write and the backup-pair read for Snagit files, and Resize Image scaling the width with the content. 34 tests in <code>tests/test_border_tool.py</code>; 237 of the 238 sample Snagit files still load, the one failure being the archive that was already corrupt.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.8</td>
         <td class="nowrap">09-21-26 15:14</td>
         <td>Doug Bower</td>
         <td>New Section 10, Border Tool, by Doug's decision of 09-21-26 to build Snagit's border as a tool of its own in this document rather than as a separate product requirements document. The border is a property of the document, not an item: it is painted in a ring outside the canvas rectangle, so the canvas stays the size of the image and every operation in Sections 7 to 9 is unchanged, while the rendered and exported size becomes a new output rectangle that holds the image, the border and the border's shadow. Width, colour, opacity, line type and shadow are edited from a Tool Options Bar that has no canvas interaction, each edit one SetCanvasBorderCommand (new 12.7). Writing a Snagit file flattens the border into the background image and grows the canvas as Snagit itself does; reading one recovers an editable border from the {GUID}.backup.png and {GUID}.backup.json pair Snagit leaves behind, and falls back to today's flattened load when that pair is absent or does not describe a uniform ring. Sections 10 to 13 renumbered to 11 to 14; acceptance criteria 12.8 to 12.10 renumbered to 13.9 to 13.11 to make room for 13.8.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.7</td>
         <td class="nowrap">09-17-26 01:53</td>
         <td>Doug Bower</td>
         <td>End-to-end pass finding 16 (Doug's decision A of 09-17-26), a departure from 5.5.2: Cut with a raster selection erases the pixels the user sees, on the topmost visible layer that holds an image under the selection, not on the active layer. A capture places its image on the Background layer and leaves an empty annotation layer active, and the cut erased nothing there and said nothing. That layer's lock refuses the cut with the never-disabled message "Cut needs an unlocked layer under the selection" (finding 10 read the active layer's lock); a selection over no image is refused with "Cut needs an image under the selection", and no empty undo step is pushed. Copy is unchanged. The cost Doug accepted: where images are stacked, only the top one is cut. The Source dropdown of 5's Tool Options Bar (Active Layer, All Visible Layers, Specific Layer) remains unbuilt.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.6</td>
         <td class="nowrap">09-17-26 00:56</td>
         <td>Doug Bower</td>
         <td>End-to-end pass findings 13 and 14 (docs/End-to-End-Pass.md). <strong>7.3, departure by Doug's decision A of 09-17-26:</strong> the crop region's eight handles are drawn as the selection handles are, white squares outlined in the theme's handle colour at the same size, where 7.3 gave accent-filled squares, and each shows the resize cursor of its direction; the raster selection's handles (5) share them. <strong>7.6, defect fixed:</strong> a committed crop now cuts every image that crosses the new edge to the canvas, as 7.6 says, and Undo gives the pixels back; an image that is rotated, scaled, or flipped keeps its pixels. Before, the cut-away part stayed on the pasteboard. The crop command also takes a rectangle that reaches past the canvas, which extends it; the canvas handles of General UI PRD 2.48 use that.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.5</td>
         <td class="nowrap">09-16-26 00:30</td>
         <td>Doug Bower</td>
         <td>Section 2.4's Shift+Arrow nudge, as Doug corrected it on his retest: the selection's own top-left corner goes to the next grid line in the arrow's direction, one pixel if that is the distance and a whole step once on a line (General UI PRD 2.44).</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.4</td>
         <td class="nowrap">09-16-26 00:07</td>
         <td>Doug Bower</td>
         <td>End-to-end pass findings 4 and 5 (docs/End-to-End-Pass.md): Section 2.4's Shift+Arrow nudge is one grid step, not 10 pixels, by Doug's decision; and the arrow keys now reach the nudge of 2.4 and the pan of 3.5 from the focused canvas view, which had scrolled on its own instead.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.3</td>
@@ -143,14 +143,14 @@
         <td>Section 4.3.2 and 4.6: the Zoom tool reads Alt at the press as well as at the release, and right-click
         is a second zoom-out route with its status hint, since Cinnamon takes Alt+left-button as its window-move
         gesture (General UI acceptance pass row 20; Navigation and Raster Operations follow-up, 09-10-26).</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.2</td>
         <td class="nowrap">09-08-26 11:22</td>
         <td>Doug Bower</td>
         <td>Departure recorded: the Zoom tool ships on the letter Z, not a held Ctrl+Space.</td>
-        <td><span class="status open">Pending</span></td>
+        <td><span class="status agreed">Approved</span></td>
       </tr>
       <tr>
         <td>1.1</td>
@@ -193,10 +193,16 @@
     </thead>
     <tbody>
       <tr>
+        <td class="nowrap">12-11-26 01:07</td>
+        <td>Front matter</td>
+        <td>Approved</td>
+        <td>Doug approved versions 1.2 and 1.4 to 1.17 on 12-11-26. Every change in them is built and released; no revision of this PRD is pending now.</td>
+      </tr>
+      <tr>
         <td class="nowrap">12-11-26 01:05</td>
         <td>Front matter</td>
         <td>Approved</td>
-        <td>Doug approved version 1.18 on 12-11-26, after its fix passed his display check and was released in 1.8.0. Versions 1.2 and 1.4 to 1.17 are still pending.</td>
+        <td>Doug approved version 1.18 on 12-11-26, after its fix passed his display check and was released in 1.8.0. Versions 1.2 and 1.4 to 1.17 were approved in the row above.</td>
       </tr>
       <tr>
         <td class="nowrap">12-11-26 00:16</td>
