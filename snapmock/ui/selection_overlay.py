@@ -116,6 +116,11 @@ class SelectionOverlay(QGraphicsItemGroup):
     def selection_rect(self) -> QRectF:
         return QRectF(self._selection_rect)
 
+    @property
+    def selection_path(self) -> QPainterPath | None:
+        """The freeform outline in scene coordinates, or None for a rectangle."""
+        return QPainterPath(self._selection_path) if self._selection_path is not None else None
+
     def _update_visuals(self) -> None:
         canvas = self._scene_ref.canvas_rect
 

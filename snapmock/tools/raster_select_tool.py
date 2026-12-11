@@ -6,7 +6,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QContextMenuEvent, QCursor, QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QContextMenuEvent, QCursor, QKeyEvent, QMouseEvent, QPainterPath
 from PyQt6.QtWidgets import QCheckBox, QLabel, QSpinBox, QToolBar
 
 from snapmock.config.constants import DRAG_THRESHOLD
@@ -65,6 +65,11 @@ class RasterSelectTool(BaseTool):
         if self._overlay is not None:
             return self._overlay.selection_rect
         return QRectF()
+
+    @property
+    def selection_path(self) -> QPainterPath | None:
+        """None: a marquee is its rectangle."""
+        return None
 
     def activate(self, scene: SnapScene, selection_manager: SelectionManager) -> None:
         super().activate(scene, selection_manager)

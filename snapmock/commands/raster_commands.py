@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QPointF, QRectF, QSizeF
-from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
+from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 
 from snapmock.core.command_stack import BaseCommand
 from snapmock.history.records import CANVAS_KEY, ObjectKey, item_objects, unique
@@ -114,9 +114,12 @@ class RasterCutCommand(BaseCommand):
         selection_rect: QRectF,
         original_pixels: QImage,
         source_layer_id: str,
+        selection_path: QPainterPath | None = None,
     ) -> None:
         self._scene = scene
         self._selection_rect = QRectF(selection_rect)
+        # A lasso's loop in scene coordinates: only the pixels inside it are erased
+        self._selection_path = QPainterPath(selection_path) if selection_path is not None else None
         self._original_pixels = QImage(original_pixels)
         self._source_layer_id = source_layer_id
         # Backup of (item, original_pixmap) for affected RasterRegionItems
@@ -146,7 +149,12 @@ class RasterCutCommand(BaseCommand):
             )
             painter = QPainter(img)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
-            painter.fillRect(local_rect, QColor(0, 0, 0, 0))
+            if self._selection_path is not None:
+                inverse, _ok = gitem.sceneTransform().inverted()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.fillPath(inverse.map(self._selection_path), QColor(0, 0, 0, 0))
+            else:
+                painter.fillRect(local_rect, QColor(0, 0, 0, 0))
             painter.end()
             gitem.prepareGeometryChange()
             gitem._pixmap = QPixmap.fromImage(img)  # noqa: SLF001

@@ -6,14 +6,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor, QImage, QPixmap
+from PyQt6.QtGui import QColor, QImage, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QApplication
 
 from snapmock.commands.layer_commands import CreateBackgroundLayerCommand
 from snapmock.items.raster_region_item import RasterRegionItem
 from snapmock.library.manager import LibraryManager
 from snapmock.main_window import MainWindow
+from snapmock.tools.lasso_select_tool import LassoSelectTool, _LassoState
 from snapmock.tools.raster_select_tool import RasterSelectTool, _RasterState
+from snapmock.ui.selection_overlay import SelectionOverlay
 
 
 def _capture(window: MainWindow) -> RasterRegionItem:
@@ -117,3 +119,61 @@ def test_the_canvas_colour_survives_a_save(qapp: QApplication, tmp_path: Path) -
         path = tmp_path / f"c{colour.name(QColor.NameFormat.HexArgb)[1:]}.smk"
         save_project(scene, path)
         assert load_project(path).background_color == colour
+
+
+def _lasso(window: MainWindow) -> LassoSelectTool:
+    """A triangular loop: (100, 90) is inside its bounding rectangle but outside it."""
+    window.tool_manager.activate("lasso_select")
+    tool = window.tool_manager.active_tool
+    assert isinstance(tool, LassoSelectTool)
+    path = QPainterPath(QPointF(10, 10))
+    path.lineTo(110, 10)
+    path.lineTo(10, 110)
+    path.closeSubpath()
+    overlay = SelectionOverlay(window.scene)
+    overlay.set_selection_path(path)
+    overlay.add_to_scene()
+    tool._overlay = overlay  # noqa: SLF001
+    tool._state = _LassoState.ACTIVE  # noqa: SLF001
+    return tool
+
+
+def test_delete_with_a_lasso_erases_inside_the_loop_only(
+    main_window: MainWindow, unmet_messages: list[tuple[str, str]]
+) -> None:
+    """Final checklist of 12-11-26, step C9: Delete erased the loop's bounding square."""
+    image = _capture(main_window)
+    _lasso(main_window)
+
+    main_window._edit_delete()  # noqa: SLF001
+
+    assert not unmet_messages
+    pixels = image.pixmap.toImage()
+    assert pixels.pixelColor(25, 25).alpha() == 0, "inside the loop"
+    assert pixels.pixelColor(100, 90).alpha() == 255, "inside the square, outside the loop"
+    main_window.scene.command_stack.undo()
+    assert image.pixmap.toImage().pixelColor(25, 25).alpha() == 255
+    main_window.scene.command_stack.mark_clean()
+
+
+def test_cut_and_copy_with_a_lasso_take_only_the_loop(
+    main_window: MainWindow, unmet_messages: list[tuple[str, str]]
+) -> None:
+    image = _capture(main_window)
+    _lasso(main_window)
+    main_window._edit_cut()  # noqa: SLF001
+    assert image.pixmap.toImage().pixelColor(100, 90).alpha() == 255
+    assert image.pixmap.toImage().pixelColor(25, 25).alpha() == 0
+    main_window.scene.command_stack.undo()
+    _lasso(main_window)
+    main_window._edit_copy()  # noqa: SLF001
+    before = set(map(id, main_window.scene.annotation_items()))
+
+    main_window._edit_paste(at=QPointF(150, 100))  # noqa: SLF001
+
+    pasted = [i for i in main_window.scene.annotation_items() if id(i) not in before]
+    assert len(pasted) == 1 and isinstance(pasted[0], RasterRegionItem)
+    copied = pasted[0].pixmap.toImage()
+    assert copied.pixelColor(15, 15) == QColor("green"), "inside the loop"
+    assert copied.pixelColor(90, 80).alpha() == 0, "outside the loop is transparent"
+    main_window.scene.command_stack.mark_clean()

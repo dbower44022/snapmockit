@@ -3265,6 +3265,12 @@ class MainWindow(QMainWindow):
             return
         engine = RenderEngine(self._scene)
         image = engine.render_region(rect)
+        path = tool.selection_path
+        if path is not None:
+            # A lasso copies only what is inside its loop (Navigation PRD 6)
+            from snapmock.tools.lasso_select_tool import mask_to_path
+
+            image = mask_to_path(image, path, rect.topLeft())
         self._clipboard.copy_raster_region(image, rect)
 
     def _erase_raster_selection(
@@ -3313,7 +3319,9 @@ class MainWindow(QMainWindow):
 
         rect = tool.selection_rect
         if not rect.isEmpty():
-            cmd = RasterCutCommand(self._scene, rect, QImage(), layer_id)
+            cmd = RasterCutCommand(
+                self._scene, rect, QImage(), layer_id, selection_path=tool.selection_path
+            )
             self._scene.command_stack.push(cmd)
         tool.cancel()
 

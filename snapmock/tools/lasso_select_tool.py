@@ -6,7 +6,16 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QMouseEvent, QPainterPath, QPen
+from PyQt6.QtGui import (
+    QColor,
+    QContextMenuEvent,
+    QImage,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
 from PyQt6.QtWidgets import QComboBox, QLabel, QToolBar
 
 from snapmock.core.path_utils import simplify_rdp
@@ -30,6 +39,21 @@ class _LassoState(Enum):
     DRAWING = auto()
     ACTIVE = auto()
     MOVING = auto()
+
+
+def mask_to_path(image: QImage, path: QPainterPath, origin: QPointF) -> QImage:
+    """*image*, rendered with its top-left corner at scene point *origin*, with every
+    pixel outside the scene path *path* made transparent."""
+    masked = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    masked.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(masked)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    local_path = QPainterPath(path)
+    local_path.translate(-origin)
+    painter.setClipPath(local_path)
+    painter.drawImage(0, 0, image)
+    painter.end()
+    return masked
 
 
 class LassoSelectTool(BaseTool):
@@ -69,6 +93,12 @@ class LassoSelectTool(BaseTool):
         if self._overlay is not None:
             return self._overlay.selection_rect
         return QRectF()
+
+    @property
+    def selection_path(self) -> QPainterPath | None:
+        """The loop in scene coordinates: what Cut, Copy, and Delete act on (Navigation
+        PRD 6, "correctly masked results"), not its bounding rectangle."""
+        return self._overlay.selection_path if self._overlay is not None else None
 
     def activate(self, scene: SnapScene, selection_manager: SelectionManager) -> None:
         super().activate(scene, selection_manager)
@@ -271,7 +301,7 @@ class LassoSelectTool(BaseTool):
         """Commit the current lasso selection as a masked RasterRegionItem."""
         if self._scene is None or self._overlay is None:
             return
-        from PyQt6.QtGui import QImage, QPixmap
+        from PyQt6.QtGui import QPixmap
 
         from snapmock.commands.add_item import AddItemCommand
         from snapmock.core.render_engine import RenderEngine
@@ -286,21 +316,9 @@ class LassoSelectTool(BaseTool):
         image = engine.render_region(rect)
 
         # Apply freeform path as alpha mask
-        sel_path = self._overlay._selection_path  # noqa: SLF001
+        sel_path = self._overlay.selection_path
         if sel_path is not None:
-            from PyQt6.QtGui import QPainter
-
-            masked = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
-            masked.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(masked)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            # Translate path to local coords
-            local_path = QPainterPath(sel_path)
-            local_path.translate(-rect.topLeft())
-            painter.setClipPath(local_path)
-            painter.drawImage(0, 0, image)
-            painter.end()
-            image = masked
+            image = mask_to_path(image, sel_path, rect.topLeft())
 
         pixmap = QPixmap.fromImage(image)
         item = RasterRegionItem(pixmap=pixmap)
