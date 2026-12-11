@@ -1,6 +1,6 @@
 # Saved History — Implementation Notes
 
-Last Updated: 12-11-26 15:03 · Revision 2.6
+Last Updated: 12-11-26 15:17 · Revision 2.7
 
 Implements the Saved History PRD (`PRDs/SnapMock-Saved-History-PRD.html`, version 1.0, approved by Doug on 11-07-26) and the parts of the Technical Architecture PRD (`PRDs/SnapMock-Technical-Architecture-PRD.html`, version 1.81) it names: Section 4.1's `document_id` and `history_format_version`, Section 4.5's saved history model, and Section 10's `snapmock/history/` package, `snapmock/ui/history_panel.py` and `tests/test_history/`. The work follows the ten steps of `docs/Saved-History-Kickoff-Prompt.md` (revision 1.1). A session pasting that prompt starts at the first step not marked done in Section 1.
 
@@ -313,10 +313,18 @@ Doug runs the final checklist (runbook page "Saved History final checklist", art
 
 **12-10-26 23:09:** Doug reports every step completed successfully. Section 7 was run again from its first step on commit 220d8b5, through the restart runbook (artifact EaGpMa5MbEkzWwmG9rthQW), and at section 7 step 6 the recovered privacy-copy tab came to the front with no Welcome panel. Checked on the machine afterwards: the clean-up section ran (none of the test files or the test folder remain), and `~/.local/share/Snapmockit/history/` is empty, so no working copy was left behind this time. The one finding was step 44 (Section 12.3), fixed and passed. The Saved History work is complete. The release is a separate step, on Doug's request.
 
+### 12.5 Status at the close of the session, 12-11-26 15:17
+
+- **Released:** Saved History in **v1.8.0** on 12-11-26, with the Lasso fix found by the display check of the 11-07-26 work (`docs/Release-Engineering.md` 1.27 and 1.28). Saved History PRD 1.1 and 1.2 and Navigation PRD 1.2 to 1.18 approved by Doug on 12-11-26.
+- **Built since 1.8.0, pushed, not released:** the six command undo defects and the guide order of Section 7.1 (`89768ec`), stacking that follows the layers after every change (`977c02e`), and these notes (`4a88625`, then this commit). Display-checked by Doug on 12-11-26; CI run 48865041192 green. Technical Architecture PRD 1.82 to 1.84 still Pending.
+- **Open:** `ResizeImageCommand._restore_geometry` in `snapmock/commands/raster_commands.py` is no longer called; it stays until Doug decides whether to delete it. The faster floor trim (Section 11.1) is still left for later. One local full-suite run on 12-11-26 ended in a faulthandler dump with no result line, cause not found; every later run passed.
+- **Next, on Doug's word:** more changes in a new session, then a release (likely 1.9.0, as it will carry new work beside these fixes) by the process in `docs/Release-Engineering.md` Section 5.
+
 ## Change Log
 
 | Rev | Date (MM-DD-YY HH:MM) | Author | Change |
 |---|---|---|---|
+| 2.7 | 12-11-26 15:17 | Claude (Claude Code) | Section 12.5: status at the close of the session of 12-10-26 to 12-11-26. |
 | 2.6 | 12-11-26 15:03 | Claude (Claude Code) | Section 7.1: the display check of the fixes passed. |
 | 2.5 | 12-11-26 14:29 | Claude (Claude Code) | Section 7.1: the stacking finding of the display check, and the restack under decision A. |
 | 2.4 | 12-11-26 12:49 | Claude (Claude Code) | Section 7.1: the six older command undo defects and the guide order fixed. |
