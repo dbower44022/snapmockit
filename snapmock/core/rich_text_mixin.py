@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import cast
 
-from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -15,6 +16,20 @@ from PyQt6.QtGui import (
     QTextDocument,
     QTextListFormat,
 )
+
+
+@dataclass
+class TextFrame:
+    """Where a document is laid out, in item coordinates (Text PRD 2.4).
+
+    The document is laid out at ``width`` and drawn at ``origin``, scaled by ``scale``.
+    ``area`` is the text area after padding, which the in-place editor outlines.
+    """
+
+    origin: QPointF
+    width: float
+    scale: float
+    area: QRectF
 
 
 class RichTextMixin:

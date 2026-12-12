@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtCore import QLineF, QObject, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import QGraphicsItem
 
 from snapmock.commands.geometry_commands import (
@@ -27,13 +27,21 @@ from snapmock.commands.geometry_commands import (
     RemoveVertexCommand,
     copy_geometry,
 )
-from snapmock.config.constants import LineStyle, PolygonMode
+from snapmock.commands.move_tail_command import MoveTailCommand, SetTailsCommand
+from snapmock.config.constants import LineStyle, PolygonMode, TailForm, TailStyle
 from snapmock.core.command_stack import BaseCommand
 from snapmock.core.path_utils import BezierSegment, constrain_angle
 from snapmock.core.theme_manager import current_theme
 from snapmock.items.arc_item import ArcItem
 from snapmock.items.arrow_item import ArrowItem
 from snapmock.items.base_item import SnapGraphicsItem
+from snapmock.items.callout_geometry import (
+    MIN_BASE_GAP,
+    CalloutTail,
+    snap_angle,
+    width_fraction,
+)
+from snapmock.items.callout_item import CalloutItem, anchor_target_at
 from snapmock.items.freehand_item import FreehandItem
 from snapmock.items.highlight_item import HighlightItem
 from snapmock.items.line_item import LineItem
@@ -55,6 +63,11 @@ class HandleKind(Enum):
     CONTROL = "control"  # a 10 px filled green circle
     ON_CURVE = "on_curve"  # a 6 px filled circle in the accent colour
     OFF_CURVE = "off_curve"  # a 5 px hollow green circle
+    TIP = "tip"  # a 10 px filled red circle: a callout tail's tip (Text & Callout PRD 4.13)
+    TIP_ANCHORED = "tip_anchored"  # the tip of an anchored tail, with a link mark (4.10)
+    BASE = "base"  # an 8 px filled blue square: a callout tail's base point
+    BASE_CENTER = "base_center"  # a 10 px filled blue diamond: a tail's base center
+    BODY = "body"  # an 8 px white square: a corner of a callout's body rectangle
 
 
 HANDLE_DIAMETER: dict[HandleKind, float] = {
@@ -62,7 +75,18 @@ HANDLE_DIAMETER: dict[HandleKind, float] = {
     HandleKind.CONTROL: 10.0,
     HandleKind.ON_CURVE: 6.0,
     HandleKind.OFF_CURVE: 5.0,
+    HandleKind.TIP: 10.0,
+    HandleKind.TIP_ANCHORED: 10.0,
+    HandleKind.BASE: 8.0,
+    HandleKind.BASE_CENTER: 10.0,
+    HandleKind.BODY: 8.0,
 }
+
+TIP_COLOR = QColor("#D93025")
+"""The red of a callout tail's tip handle (Text & Callout PRD 4.13)."""
+
+BASE_COLOR = QColor("#1A73E8")
+"""The blue of a callout tail's base-point and base-center handles (4.13)."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +154,23 @@ class PointEditSession:
 
     def double_click(self, scene_pos: QPointF) -> BaseCommand | None:
         """The command a double-click on the item makes (an inserted point), if any."""
+        return None
+
+    def press_elsewhere(
+        self, scene_pos: QPointF, modifiers: Qt.KeyboardModifier
+    ) -> BaseCommand | None:
+        """The command a press away from the item and its handles makes, if any (a
+        callout's Ctrl+click adds a tail). None leaves the mode as usual."""
+        return None
+
+    def delete_selected(self) -> BaseCommand | None:
+        """The command Delete makes in the mode (a callout removes the selected tail), if
+        any. None lets Delete fall through to its usual meaning."""
+        return None
+
+    def highlight_rect(self) -> QRectF | None:
+        """A scene rectangle to outline with a dashed line during a drag (an anchor target),
+        or None."""
         return None
 
     def right_click(self, scene_pos: QPointF) -> BaseCommand | None:
@@ -610,8 +651,319 @@ class HighlightPointSession(PointEditSession):
         self.item.path_points = points
 
 
+class _TailSelectionNotifier(QObject):
+    """Announces which callout tail point editing has selected (Text & Callout PRD 4.13.1).
+
+    ``tail_selected`` carries the callout and the tail's index, or the callout and None
+    when point editing ends. The Property Panel listens, so its Tails rows show the tail
+    whose handle was last pressed.
+    """
+
+    tail_selected = pyqtSignal(object, object)
+
+
+callout_tail_notifier = _TailSelectionNotifier()
+"""The one notifier every callout point-editing session reports through."""
+
+
+class CalloutPointSession(PointEditSession):
+    """The tails of a callout (Text & Callout PRD 4.8.2, 4.8.6, 4.10, 4.13).
+
+    Every tail shows its handles at once: the tip (red), the two base points (blue
+    squares), the base center (blue diamond), and the curve control or bend (green). A
+    drag changes one tail and is one :class:`MoveTailCommand`; Ctrl+click on the canvas
+    adds a tail and Delete removes the selected one, each a :class:`SetTailsCommand`.
+    """
+
+    HINT = (
+        "Drag a white corner to resize the body, the tip (red) to swing the tail round the "
+        "body's center, a base point (blue square) to widen it, or the blue diamond to "
+        "slide it. Ctrl+click: add tail. Delete: remove tail."
+    )
+    ANCHOR_HINT = "Release to attach to this object. Hold Alt to place without attaching."
+
+    item: CalloutItem
+
+    def __init__(self, item: CalloutItem) -> None:
+        super().__init__(item)
+        self.attach_tips = True
+        """The callout tool's Attach tips to objects toggle (4.12), set by the Select tool."""
+        self.selected_tail_index: int | None = None
+        """The tail whose handle was last pressed, or None (4.13.1)."""
+        self._old_tail: CalloutTail | None = None
+        self._modifiers = Qt.KeyboardModifier.NoModifier
+        self._target: SnapGraphicsItem | None = None
+        self._prev_fraction = 0.0
+        self._old_rect: QRectF | None = None
+        self._start_rect: QRectF | None = None
+
+    @property
+    def status_hint(self) -> str:
+        if self._target is not None:
+            return self.ANCHOR_HINT
+        return self.HINT
+
+    # --- handles ---
+
+    @staticmethod
+    def _parse(key: str) -> tuple[str, int]:
+        for prefix in ("body", "tip", "bs", "be", "bc", "ctl"):
+            if key.startswith(prefix) and key[len(prefix) :].isdigit():
+                return prefix, int(key[len(prefix) :])
+        return "", -1
+
+    _CORNERS = ("topLeft", "topRight", "bottomRight", "bottomLeft")
+
+    def _body_corners(self) -> list[QPointF]:
+        r = self.item.geometry_rect()
+        return [getattr(r, name)() for name in self._CORNERS]
+
+    def handles(self) -> list[PointHandle]:
+        tails = self.item.tails
+        geoms = self.item.tail_geometries()
+        lower: list[PointHandle] = [
+            PointHandle(f"body{i}", self.to_scene(p), HandleKind.BODY)
+            for i, p in enumerate(self._body_corners())
+        ]
+        tips: list[PointHandle] = []
+        for i, (tail, geom) in enumerate(zip(tails, geoms, strict=False)):
+            if tail.form is not TailForm.LINE:
+                lower.append(PointHandle(f"bs{i}", self.to_scene(geom.start), HandleKind.BASE))
+                lower.append(PointHandle(f"be{i}", self.to_scene(geom.end), HandleKind.BASE))
+            lower.append(PointHandle(f"bc{i}", self.to_scene(geom.center), HandleKind.BASE_CENTER))
+            if tail.style is not TailStyle.STRAIGHT and geom.control is not None:
+                lower.append(
+                    PointHandle(f"ctl{i}", self.to_scene(geom.control), HandleKind.CONTROL)
+                )
+            kind = HandleKind.TIP_ANCHORED if tail.anchored else HandleKind.TIP
+            tips.append(PointHandle(f"tip{i}", self.to_scene(geom.tip), kind))
+        return lower + tips
+
+    def guide_lines(self) -> list[QLineF]:
+        corners = [self.to_scene(p) for p in self._body_corners()]
+        lines: list[QLineF] = [QLineF(corners[i - 1], corners[i]) for i in range(4)]
+        for tail, geom in zip(self.item.tails, self.item.tail_geometries(), strict=False):
+            if tail.style is TailStyle.CURVED and geom.control is not None:
+                control = self.to_scene(geom.control)
+                lines.append(QLineF(control, self.to_scene(geom.center)))
+                lines.append(QLineF(control, self.to_scene(geom.tip)))
+        return lines
+
+    def highlight_rect(self) -> QRectF | None:
+        if self._target is None:
+            return None
+        try:
+            return self._target.sceneBoundingRect()
+        except RuntimeError:
+            return None
+
+    def property_for(self, key: str) -> str:
+        return "tails"
+
+    # --- a drag ---
+
+    def _select(self, index: int | None) -> None:
+        self.selected_tail_index = index
+        callout_tail_notifier.tail_selected.emit(self.item, index)
+
+    def begin_drag(self, key: str) -> None:
+        part, index = self._parse(key)
+        if part == "body":
+            self._drag_key = key
+            self._drag_property = "box_rect"
+            self._old_rect = QRectF(self.item.geometry_rect())
+            self._target = None
+            return
+        if part == "" or not 0 <= index < self.item.tail_count:
+            return
+        self._drag_key = key
+        self._drag_property = "tails"
+        self._old_tail = self.item.tail(index)
+        self._modifiers = Qt.KeyboardModifier.NoModifier
+        self._target = None
+        geom = self.item.tail_geometries()[index]
+        self._prev_fraction = width_fraction(geom.base_start, geom.base_end)
+        self._select(index)
+
+    def cancel_drag(self) -> None:
+        if self._drag_key is not None and self._drag_key.startswith("body"):
+            if self._start_rect is not None:
+                self.item.box_rect = self._start_rect
+            self._drag_key = None
+            self._old_rect = None
+            return
+        if self._drag_key is not None and self._old_tail is not None:
+            _, index = self._parse(self._drag_key)
+            if 0 <= index < self.item.tail_count:
+                self.item.set_tail(index, self._old_tail)
+        self._drag_key = None
+        self._old_tail = None
+        self._target = None
+
+    def drag_to(self, key: str, scene_pos: QPointF, modifiers: Qt.KeyboardModifier) -> None:
+        part, index = self._parse(key)
+        if part == "body":
+            self._drag_body(index, scene_pos)
+            return
+        if not 0 <= index < self.item.tail_count:
+            return
+        self._modifiers = modifiers
+        tail = self.item.tail(index)
+        geom = self.item.tail_geometries()[index]
+        outline = self.item.outline()
+        local = self.to_local(scene_pos)
+        shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        if part == "tip":
+            if shift:
+                local = snap_angle(geom.center, local)
+                scene_pos = self.to_scene(local)
+            tail.tip = local
+            # The tail is pinned to the body's center: it swings round it, keeping its
+            # width, with the base points where it crosses the outline (Doug, 12-11-26)
+            tail.base_start, tail.base_end = geom.base_start, geom.base_end
+            tail.auto_place = True
+            # While it moves the tip is free; the release decides its anchor (4.10)
+            tail.anchor_id = None
+            tail.anchor_point = None
+            self._target = None
+            alt = bool(modifiers & Qt.KeyboardModifier.AltModifier)
+            scene = self.item.scene()
+            if self.attach_tips and not alt and scene is not None:
+                self._target = anchor_target_at(scene, scene_pos, self.item)
+        elif part in ("bs", "be"):
+            t = outline.nearest(local)
+            if shift:
+                t = _snap_position(t, outline.corner_positions())
+            gap = MIN_BASE_GAP / outline.total
+            if part == "bs":
+                frac = (geom.base_end - t) % 1.0
+            else:
+                frac = (t - geom.base_start) % 1.0
+            if frac > 0.5:
+                # Past half the outline: either too wide, or dragged across the other point
+                frac = gap if self._prev_fraction < 0.25 else 0.5
+            frac = max(gap, frac)
+            self._prev_fraction = frac
+            if part == "bs":
+                tail.base_start, tail.base_end = (geom.base_end - frac) % 1.0, geom.base_end
+            else:
+                tail.base_start, tail.base_end = geom.base_start, (geom.base_start + frac) % 1.0
+            tail.auto_place = False
+        elif part == "bc":
+            t = outline.nearest(local)
+            if shift:
+                t = _snap_position(t, outline.corner_positions())
+            frac = width_fraction(geom.base_start, geom.base_end)
+            tail.base_start = (t - frac / 2) % 1.0
+            tail.base_end = (t + frac / 2) % 1.0
+            tail.auto_place = False
+        elif part == "ctl":
+            tail.control_point = local
+        else:
+            return
+        self.item.set_tail(index, tail)
+
+    def _drag_body(self, corner: int, scene_pos: QPointF) -> None:
+        """Resize the body: the opposite corner stays, the body fills the rectangle."""
+        if self._old_rect is None:
+            return
+        if self._start_rect is None:
+            self._start_rect = QRectF(self.item.box_rect)
+        old = self._old_rect
+        corners = [getattr(old, name)() for name in self._CORNERS]
+        fixed = corners[(corner + 2) % 4]
+        local = self.to_local(scene_pos)
+        x0, x1 = sorted((fixed.x(), local.x()))
+        y0, y1 = sorted((fixed.y(), local.y()))
+        if x1 - x0 < 20:
+            x0, x1 = (
+                (fixed.x(), fixed.x() + 20)
+                if local.x() >= fixed.x()
+                else (fixed.x() - 20, fixed.x())
+            )
+        if y1 - y0 < 20:
+            y0, y1 = (
+                (fixed.y(), fixed.y() + 20)
+                if local.y() >= fixed.y()
+                else (fixed.y() - 20, fixed.y())
+            )
+        self.item.box_rect = QRectF(x0, y0, x1 - x0, y1 - y0)
+
+    def end_drag(self) -> BaseCommand | None:
+        if self._drag_key is not None and self._drag_key.startswith("body"):
+            start = self._start_rect
+            self._drag_key = None
+            self._old_rect = None
+            self._start_rect = None
+            new_rect = QRectF(self.item.box_rect)
+            if start is None or new_rect == start:
+                return None
+            from snapmock.commands.modify_property import ModifyPropertyCommand
+
+            return ModifyPropertyCommand(self.item, "box_rect", start, new_rect)
+        key, old = self._drag_key, self._old_tail
+        target = self._target
+        self._drag_key = None
+        self._old_tail = None
+        self._target = None
+        if key is None or old is None:
+            return None
+        part, index = self._parse(key)
+        if not 0 <= index < self.item.tail_count:
+            return None
+        new = self.item.tail(index)
+        if part == "tip" and target is not None:
+            alt = bool(self._modifiers & Qt.KeyboardModifier.AltModifier)
+            if not alt:
+                new.anchor_id = target.item_id
+                new.anchor_point = target.mapFromScene(self.to_scene(new.tip))
+                self.item.set_tail(index, new)
+        if new == old:
+            return None
+        return MoveTailCommand(self.item, index, old, new)
+
+    # --- adding and removing tails (4.8.6) ---
+
+    def press_elsewhere(
+        self, scene_pos: QPointF, modifiers: Qt.KeyboardModifier
+    ) -> BaseCommand | None:
+        if not modifiers & Qt.KeyboardModifier.ControlModifier:
+            return None
+        old = self.item.tails
+        defaults = old[-1] if old else None
+        tail = self.item.new_tail(tip=self.to_local(scene_pos), defaults=defaults)
+        scene = self.item.scene()
+        alt = bool(modifiers & Qt.KeyboardModifier.AltModifier)
+        if self.attach_tips and not alt and scene is not None:
+            target = anchor_target_at(scene, scene_pos, self.item)
+            if target is not None:
+                tail.anchor_id = target.item_id
+                tail.anchor_point = target.mapFromScene(scene_pos)
+        command = SetTailsCommand([(self.item, old, [*old, tail])], "Add callout tail")
+        self._select(len(old))
+        return command
+
+    def delete_selected(self) -> BaseCommand | None:
+        index = self.selected_tail_index
+        if index is None or not 0 <= index < self.item.tail_count:
+            return None
+        old = self.item.tails
+        new = old[:index] + old[index + 1 :]
+        self._select(None)
+        return SetTailsCommand([(self.item, old, new)], "Remove callout tail")
+
+
+def _snap_position(t: float, targets: list[float]) -> float:
+    """*t* moved to the nearest of *targets* (outline positions, wrapping at 1)."""
+    if not targets:
+        return t
+    return min(targets, key=lambda c: min((c - t) % 1.0, (t - c) % 1.0))
+
+
 def session_for(item: SnapGraphicsItem) -> PointEditSession | None:
     """The point-editing session for *item*, or None when the item has no points to edit."""
+    if isinstance(item, CalloutItem):
+        return CalloutPointSession(item)
     if isinstance(item, HighlightItem):
         return HighlightPointSession(item)
     if isinstance(item, PolygonItem):
@@ -638,6 +990,7 @@ class PointHandlesItem(QGraphicsItem):
         super().__init__()
         self._handles: list[PointHandle] = []
         self._guides: list[QLineF] = []
+        self._highlight: QRectF | None = None
         self._rect = QRectF()
         self.setZValue(HANDLES_Z)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
@@ -648,13 +1001,23 @@ class PointHandlesItem(QGraphicsItem):
     def handles(self) -> list[PointHandle]:
         return list(self._handles)
 
-    def set_handles(self, handles: list[PointHandle], guides: list[QLineF]) -> None:
+    def set_handles(
+        self,
+        handles: list[PointHandle],
+        guides: list[QLineF],
+        highlight: QRectF | None = None,
+    ) -> None:
         self.prepareGeometryChange()
         self._handles = list(handles)
         self._guides = list(guides)
+        self._highlight = QRectF(highlight) if highlight is not None else None
         rect = QRectF()
+        if self._highlight is not None:
+            rect = self._highlight.adjusted(-3, -3, 3, 3)
         for handle in self._handles:
             r = HANDLE_DIAMETER[handle.kind] / 2.0 + 2.0
+            if handle.kind is HandleKind.TIP_ANCHORED:
+                r += 12.0
             rect = rect.united(QRectF(handle.pos.x() - r, handle.pos.y() - r, 2 * r, 2 * r))
         for guide in self._guides:
             rect = rect.united(QRectF(guide.p1(), guide.p2()).normalized().adjusted(-1, -1, 1, 1))
@@ -674,9 +1037,53 @@ class PointHandlesItem(QGraphicsItem):
         painter.setPen(guide_pen)
         for guide in self._guides:
             painter.drawLine(guide)
+        if self._highlight is not None:
+            target_pen = QPen(theme.accent, 2, Qt.PenStyle.DashLine)
+            target_pen.setCosmetic(True)
+            painter.setPen(target_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(self._highlight)
         outline = QPen(QColor(255, 255, 255), 1)
         for handle in self._handles:
             r = HANDLE_DIAMETER[handle.kind] / 2.0
+            if handle.kind is HandleKind.BODY:
+                painter.setPen(outline)
+                painter.setBrush(QColor("#FFFFFF"))
+                painter.drawRect(QRectF(handle.pos.x() - r, handle.pos.y() - r, 2 * r, 2 * r))
+                continue
+            if handle.kind is HandleKind.BASE:
+                painter.setPen(outline)
+                painter.setBrush(BASE_COLOR)
+                painter.drawRect(QRectF(handle.pos.x() - r, handle.pos.y() - r, 2 * r, 2 * r))
+                continue
+            if handle.kind is HandleKind.BASE_CENTER:
+                painter.setPen(outline)
+                painter.setBrush(BASE_COLOR)
+                p = handle.pos
+                painter.drawPolygon(
+                    QPolygonF(
+                        [
+                            QPointF(p.x(), p.y() - r),
+                            QPointF(p.x() + r, p.y()),
+                            QPointF(p.x(), p.y() + r),
+                            QPointF(p.x() - r, p.y()),
+                        ]
+                    )
+                )
+                continue
+            if handle.kind in (HandleKind.TIP, HandleKind.TIP_ANCHORED):
+                painter.setPen(outline)
+                painter.setBrush(TIP_COLOR)
+                painter.drawEllipse(handle.pos, r, r)
+                if handle.kind is HandleKind.TIP_ANCHORED:
+                    # The link mark: two small linked rings beside the tip (4.10)
+                    link = QPen(theme.accent, 1.5)
+                    painter.setPen(link)
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    c = QPointF(handle.pos.x() + r + 4, handle.pos.y() - r - 2)
+                    painter.drawEllipse(QPointF(c.x() - 2, c.y()), 3, 2)
+                    painter.drawEllipse(QPointF(c.x() + 2, c.y()), 3, 2)
+                continue
             if handle.kind is HandleKind.OFF_CURVE:
                 painter.setPen(QPen(CONTROL_COLOR, 1.5))
                 painter.setBrush(Qt.BrushStyle.NoBrush)

@@ -1097,7 +1097,9 @@ class ToolOptionsBar(QToolBar):
         menu.clear()
         tool_id = tool.tool_id
         label = themes.current_label(tool_id)
-        for preset in themes.presets(tool_id):
+        if tool_id == "callout":
+            self._populate_callout_gallery(menu, label)
+        for preset in themes.presets(tool_id) if tool_id != "callout" else []:
             action = menu.addAction(preset.name)
             if action is None:
                 continue
@@ -1108,7 +1110,9 @@ class ToolOptionsBar(QToolBar):
             )
         if themes.presets(tool_id):
             menu.addSeparator()
-        save = menu.addAction("Save as Preset...")
+        save = menu.addAction(
+            "Save current as preset…" if tool_id == "callout" else "Save as Preset..."
+        )
         if save is not None:
             save.triggered.connect(self._save_as_preset)
         if themes.preset_is_modified(tool_id):
@@ -1121,6 +1125,58 @@ class ToolOptionsBar(QToolBar):
         reset = menu.addAction("Reset to Theme")
         if reset is not None:
             reset.triggered.connect(self._reset_to_theme)
+
+    def _populate_callout_gallery(self, menu: QMenu, label: str) -> None:
+        """The Callout tool's presets as a gallery of drawn callouts (Text & Callout PRD
+        2.0, 4.14): one tile per preset, its name beneath."""
+        from PyQt6.QtWidgets import QGridLayout, QWidgetAction
+
+        from snapmock.tools.callout_tool import callout_preview_pixmap
+
+        themes = self._themes
+        if themes is None:
+            return
+        presets = themes.presets("callout")
+        if not presets:
+            return
+        holder = QWidget(menu)
+        holder.setObjectName("CalloutPresetGallery")
+        grid = QGridLayout(holder)
+        grid.setContentsMargins(6, 6, 6, 6)
+        grid.setSpacing(4)
+        self._gallery_tiles: dict[str, QToolButton] = {}
+        for index, preset in enumerate(presets):
+            values = themes.theme_values("callout")
+            values.update(preset.values)
+            tile = QToolButton(holder)
+            tile.setObjectName("CalloutPresetTile")
+            tile.setAccessibleName(preset.name)
+            tile.setToolTip(f"Apply the {preset.name} preset")
+            tile.setText(preset.name)
+            tile.setIcon(QIcon(callout_preview_pixmap(values)))
+            tile.setIconSize(QSize(72, 48))
+            tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            tile.setCheckable(True)
+            tile.setChecked(preset.name == label)
+            tile.setAutoRaise(True)
+            tile.clicked.connect(
+                lambda _checked=False, name=preset.name: self._choose_gallery_preset(menu, name)
+            )
+            grid.addWidget(tile, index // 3, index % 3)
+            self._gallery_tiles[preset.name] = tile
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(holder)
+        menu.addAction(action)
+        menu.addSeparator()
+
+    def _choose_gallery_preset(self, menu: QMenu, name: str) -> None:
+        menu.close()
+        self._apply_preset(name)
+
+    @property
+    def gallery_tiles(self) -> dict[str, QToolButton]:
+        """The Callout preset gallery's tiles by preset name, from its last opening."""
+        return dict(getattr(self, "_gallery_tiles", {}))
 
     def _ask_preset_name(self, initial: str = "") -> str | None:
         """Prompt for a preset name; None when cancelled."""
@@ -1137,7 +1193,16 @@ class ToolOptionsBar(QToolBar):
 
     def _apply_preset(self, name: str) -> None:
         if self._themes is not None and self._tool is not None:
-            self._themes.apply_preset(self._tool.tool_id, name)
+            tool_id = self._tool.tool_id
+            self._themes.apply_preset(tool_id, name)
+            # With callouts selected the preset's style reaches them too, as one undo
+            # step (Text & Callout PRD 2.0, 4.14).
+            apply = getattr(self._tool, "apply_style_to_selection", None)
+            preset = self._themes.preset_store.preset(tool_id, name)
+            if apply is not None and preset is not None:
+                values = self._themes.theme_values(tool_id)
+                values.update(preset.values)
+                apply(values, f"Apply preset {name}")
 
     def _save_as_preset(self) -> None:
         if self._themes is None or self._tool is None:
@@ -1146,6 +1211,16 @@ class ToolOptionsBar(QToolBar):
         name = self._ask_preset_name()
         if name is None:
             return
+        selected = getattr(self._tool, "selected_callouts", None)
+        callouts = selected() if selected is not None else []
+        if callouts:
+            # Save current as preset… stores the selected callout's style (4.14).
+            from snapmock.tools.callout_tool import callout_style_values
+
+            for key, value in callout_style_values(callouts[0]).items():
+                if key in self._tool.creation_defaults:
+                    self._tool.creation_defaults[key] = value
+            self._tool_manager.tool_defaults_changed.emit(tool_id)
         if not check_requirements(self, "Save as Preset", [(bool(name), "a preset name")]):
             return
         if name in self._themes.preset_names(tool_id) and not self._confirm_replace(name):
@@ -1210,6 +1285,11 @@ class ToolOptionsBar(QToolBar):
             return
         self._tool.creation_defaults[key] = value
         self._tool.on_option_changed(key, value)
+        # A tool that styles its selection from the bar (the callout, 4.12) does so here,
+        # never from on_option_changed, which presets and themes also call.
+        apply = getattr(self._tool, "apply_option_to_selection", None)
+        if apply is not None:
+            apply(key, value)
         self._tool_manager.tool_defaults_changed.emit(self._tool.tool_id)
 
     def _on_tool_defaults_changed(self, tool_id: str) -> None:

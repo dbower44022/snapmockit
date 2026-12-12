@@ -49,6 +49,7 @@ from snapmock.commands.canvas_property_commands import (
 from snapmock.commands.macro_command import MacroCommand
 from snapmock.commands.modify_property import ModifyPropertiesCommand, ModifyPropertyCommand
 from snapmock.commands.move_item_layer import MoveItemToLayerCommand
+from snapmock.commands.move_tail_command import SetTailsCommand
 from snapmock.commands.raster_commands import ResizeCanvasCommand
 from snapmock.commands.scale_geometry_command import ScaleGeometryCommand
 from snapmock.config.constants import (
@@ -81,14 +82,21 @@ from snapmock.config.constants import (
     BlurRegionShape,
     BlurSourceMode,
     BorderStyle,
+    BubbleShape,
     CornerRadiusMode,
     DisplayMode,
+    EdgeEffect,
+    FillType,
     FontWeight,
     HeadSize,
     HeadStyle,
     LabelPosition,
     LineStyle,
     PolygonMode,
+    TailForm,
+    TailStyle,
+    TextFit,
+    TipMarker,
     VerticalAlign,
 )
 from snapmock.config.settings import AppSettings
@@ -102,6 +110,13 @@ from snapmock.items.arc_item import ArcItem
 from snapmock.items.arrow_item import ArrowItem
 from snapmock.items.base_item import SnapGraphicsItem
 from snapmock.items.blur_item import BlurItem
+from snapmock.items.callout_geometry import (
+    FLAT_TOP_SHAPES,
+    SHAPE_PARAM_NAMES,
+    CalloutTail,
+    clamp_width,
+    width_fraction,
+)
 from snapmock.items.callout_item import CalloutItem
 from snapmock.items.emoji_item import EmojiItem
 from snapmock.items.freehand_item import FreehandItem
@@ -280,6 +295,7 @@ class PropertyPanel(QDockWidget):
         self._build_shadow_section()
         self._build_text_section()
         self._build_text_box_section()
+        self._build_callout_section()
         self._build_info_section()
         self._build_guide_section()
         self._build_canvas_section()
@@ -299,6 +315,7 @@ class PropertyPanel(QDockWidget):
             self._shadow_section,
             self._text_section,
             self._text_box_section,
+            self._callout_section,
             self._info_section,
             self._canvas_section,
         )
@@ -1183,6 +1200,684 @@ class PropertyPanel(QDockWidget):
         self._text_box_section.add_row("", self._text_auto_size_check)
         self._main_layout.addWidget(self._text_box_section)
 
+    # ------------------------------------------------ callout (Text & Callout PRD 4.13.1)
+
+    _CALLOUT_PARAM_SPECS: dict[str, tuple[str, bool, float, float, int, str]] = {
+        # name: (label, is_int, minimum, maximum, decimals, suffix)
+        "border_radius": ("Corner radius:", False, 0.0, 200.0, 1, " px"),
+        "starburst_points": ("Points:", True, 8, 24, 0, ""),
+        "starburst_depth": ("Depth:", False, 0.5, 0.9, 2, ""),
+        "cloud_lobes": ("Lobes:", True, 8, 20, 0, ""),
+        "banner_notch": ("Notch:", False, 0.05, 0.25, 2, ""),
+        "tag_point": ("Point:", False, 0.2, 1.0, 2, ""),
+        "hexagon_slant": ("Slant:", False, 0.05, 0.3, 2, ""),
+        "cut_corner": ("Cut:", False, 0.0, 200.0, 1, " px"),
+    }
+
+    HEADER_NEEDS_FLAT_TOP = (
+        "A header needs a body with a flat top: rectangle, rounded rectangle, banner, tag, "
+        "hexagon, or cut-corner rectangle. Change the body shape first."
+    )
+
+    def _build_callout_section(self) -> None:  # noqa: PLR0915
+        sec = CollapsibleSection("Callout")
+        self._callout_section = sec
+        self._co_tail_index = 0
+        self.last_message = ""
+
+        # Body
+        self._co_shape_combo = QComboBox()
+        self._co_shape_combo.setAccessibleName("Body shape")
+        for shape in BubbleShape:
+            self._co_shape_combo.addItem(shape.value.replace("_", " ").title(), shape)
+        sec.add_row("Shape:", self._co_shape_combo)
+        self._co_shape_combo.currentIndexChanged.connect(self._on_co_shape_changed)
+
+        self._co_param_spins: dict[str, QSpinBox | QDoubleSpinBox] = {}
+        for name, (label, is_int, lo, hi, decimals, suffix) in self._CALLOUT_PARAM_SPECS.items():
+            spin: QSpinBox | QDoubleSpinBox
+            if is_int:
+                ispin = QSpinBox()
+                ispin.setRange(int(lo) - 1, int(hi))
+                ispin.setSpecialValueText(MIXED_TEXT)
+                ispin.setKeyboardTracking(False)
+                ispin.setAccessibleName(label.rstrip(":"))
+                spin = ispin
+            else:
+                step = 10.0**-decimals
+                spin = self._make_double_spin(lo - step, hi, decimals, suffix, label.rstrip(":"))
+                spin.setSingleStep(step if decimals else 1.0)
+            sec.add_row(label, spin)
+            spin.valueChanged.connect(lambda value, n=name: self._on_co_param_changed(n, value))
+            self._co_param_spins[name] = spin
+
+        self._co_fit_combo = QComboBox()
+        self._co_fit_combo.setAccessibleName("Text fit")
+        for text, fit in (
+            ("Fixed", TextFit.FIXED),
+            ("Grow taller", TextFit.GROW_HEIGHT),
+            ("Shrink to text", TextFit.SHRINK_TO_TEXT),
+            ("Scale text to fit", TextFit.SCALE_TEXT),
+        ):
+            self._co_fit_combo.addItem(text, fit)
+        sec.add_row("Text fit:", self._co_fit_combo)
+        self._co_fit_combo.currentIndexChanged.connect(self._on_co_fit_changed)
+
+        self._co_max_width_spin = self._make_double_spin(19.0, 2000.0, 0, " px", "Max text width")
+        sec.add_row("Max text width:", self._co_max_width_spin)
+        self._co_max_width_spin.valueChanged.connect(
+            lambda v: self._on_co_value_changed("max_text_width", v, 20.0)
+        )
+
+        self._co_padding_spins: dict[str, QDoubleSpinBox] = {}
+        for key, label in (
+            ("padding_top", "Padding top:"),
+            ("padding_right", "Padding right:"),
+            ("padding_bottom", "Padding bottom:"),
+            ("padding_left", "Padding left:"),
+        ):
+            pspin = self._make_double_spin(-0.1, 200.0, 1, " px", label.rstrip(":"))
+            sec.add_row(label, pspin)
+            pspin.valueChanged.connect(lambda v, k=key: self._on_co_value_changed(k, v, 0.0))
+            self._co_padding_spins[key] = pspin
+
+        self._co_overflow_label = QLabel("Text runs past the body")
+        self._co_overflow_label.setAccessibleName("Text runs past the body")
+        sec.add_row("", self._co_overflow_label)
+
+        # Fill
+        self._co_fill_type_combo = QComboBox()
+        self._co_fill_type_combo.setAccessibleName("Fill type")
+        for text, kind in (
+            ("Solid", FillType.SOLID),
+            ("Linear", FillType.LINEAR),
+            ("Radial", FillType.RADIAL),
+        ):
+            self._co_fill_type_combo.addItem(text, kind)
+        sec.add_row("Fill type:", self._co_fill_type_combo)
+        self._co_fill_type_combo.currentIndexChanged.connect(self._on_co_fill_type_changed)
+
+        # The 3D edge (Text & Callout PRD 4.11.3)
+        self._co_edge_combo = QComboBox()
+        self._co_edge_combo.setAccessibleName("3D edge")
+        for text, edge in (
+            ("Flat", EdgeEffect.NONE),
+            ("Bevel", EdgeEffect.BEVEL),
+            ("Fillet", EdgeEffect.FILLET),
+        ):
+            self._co_edge_combo.addItem(text, edge)
+        sec.add_row("3D edge:", self._co_edge_combo)
+        self._co_edge_combo.currentIndexChanged.connect(self._on_co_edge_changed)
+        self._co_edge_size_spin = self._make_double_spin(1.9, 20.0, 0, " px", "Edge size")
+        sec.add_row("Edge size:", self._co_edge_size_spin)
+        self._co_edge_size_spin.valueChanged.connect(
+            lambda v: self._on_co_value_changed("edge_size", v, 2.0)
+        )
+
+        self._co_bg2_picker = ColorPicker(QColor("#FFE680"))
+        self._co_bg2_picker.setAccessibleName("Second fill color")
+        sec.add_row("Second color:", self._co_bg2_picker)
+        self._co_bg2_picker.color_changed.connect(
+            lambda c: self._on_co_color_changed("bg_color_2", c)
+        )
+
+        self._co_angle_spin = self._make_double_spin(-1.0, 359.0, 0, "°", "Gradient angle")
+        sec.add_row("Angle:", self._co_angle_spin)
+        self._co_angle_spin.valueChanged.connect(
+            lambda v: self._on_co_value_changed("gradient_angle", v, 0.0)
+        )
+
+        # Header
+        self._co_header_check = QCheckBox("Header strip")
+        self._co_header_check.setAccessibleName("Header strip")
+        sec.add_row("Header:", self._co_header_check)
+        self._co_header_check.clicked.connect(self._on_co_header_clicked)
+
+        self._co_header_color_picker = ColorPicker(QColor("#333333"))
+        self._co_header_color_picker.setAccessibleName("Header strip color")
+        sec.add_row("Strip color:", self._co_header_color_picker)
+        self._co_header_color_picker.color_changed.connect(
+            lambda c: self._on_co_color_changed("header_color", c)
+        )
+
+        # Tails
+        self._co_tail_selector = QWidget()
+        sel_layout = QHBoxLayout(self._co_tail_selector)
+        sel_layout.setContentsMargins(0, 0, 0, 0)
+        self._co_tail_prev = QPushButton("◀")
+        self._co_tail_prev.setAccessibleName("Previous tail")
+        self._co_tail_prev.setFixedWidth(28)
+        self._co_tail_label = QLabel("Tail 1 of 1")
+        self._co_tail_next = QPushButton("▶")
+        self._co_tail_next.setAccessibleName("Next tail")
+        self._co_tail_next.setFixedWidth(28)
+        sel_layout.addWidget(self._co_tail_prev)
+        sel_layout.addWidget(self._co_tail_label)
+        sel_layout.addWidget(self._co_tail_next)
+        sel_layout.addStretch()
+        sec.add_row("Tails:", self._co_tail_selector)
+        self._co_tail_prev.clicked.connect(lambda: self._on_co_step_tail(-1))
+        self._co_tail_next.clicked.connect(lambda: self._on_co_step_tail(1))
+
+        self._co_tail_style_combo = QComboBox()
+        self._co_tail_style_combo.setAccessibleName("Tail style")
+        for style in TailStyle:
+            self._co_tail_style_combo.addItem(style.value.title(), style)
+        sec.add_row("Tail style:", self._co_tail_style_combo)
+        self._co_tail_style_combo.currentIndexChanged.connect(
+            lambda i: self._on_co_tail_combo(self._co_tail_style_combo, "style", "tail_style", i)
+        )
+
+        self._co_tail_form_combo = QComboBox()
+        self._co_tail_form_combo.setAccessibleName("Tail form")
+        for form in TailForm:
+            self._co_tail_form_combo.addItem(form.value.title(), form)
+        sec.add_row("Tail form:", self._co_tail_form_combo)
+        self._co_tail_form_combo.currentIndexChanged.connect(
+            lambda i: self._on_co_tail_combo(self._co_tail_form_combo, "form", "tail_form", i)
+        )
+
+        self._co_tail_width_spin = self._make_double_spin(3.9, 400.0, 1, " px", "Tail width")
+        sec.add_row("Tail width:", self._co_tail_width_spin)
+        self._co_tail_width_spin.valueChanged.connect(self._on_co_tail_width_changed)
+
+        self._co_line_width_spin = self._make_double_spin(0.4, 40.0, 1, " px", "Line width")
+        sec.add_row("Line width:", self._co_line_width_spin)
+        self._co_line_width_spin.valueChanged.connect(
+            lambda v: self._on_co_tail_value("line_width", "line_width", v, 0.5)
+        )
+
+        self._co_bubble_spin = QSpinBox()
+        self._co_bubble_spin.setRange(2, 6)
+        self._co_bubble_spin.setSpecialValueText(MIXED_TEXT)
+        self._co_bubble_spin.setKeyboardTracking(False)
+        self._co_bubble_spin.setAccessibleName("Bubble count")
+        sec.add_row("Bubbles:", self._co_bubble_spin)
+        self._co_bubble_spin.valueChanged.connect(
+            lambda v: self._on_co_tail_value("bubble_count", "bubble_count", int(v), 3)
+        )
+
+        self._co_marker_combo = QComboBox()
+        self._co_marker_combo.setAccessibleName("Tip marker")
+        for marker in TipMarker:
+            self._co_marker_combo.addItem(marker.value.title(), marker)
+        sec.add_row("Tip marker:", self._co_marker_combo)
+        self._co_marker_combo.currentIndexChanged.connect(
+            lambda i: self._on_co_tail_combo(self._co_marker_combo, "tip_marker", "tip_marker", i)
+        )
+
+        self._co_marker_size_spin = self._make_double_spin(3.9, 40.0, 1, " px", "Marker size")
+        sec.add_row("Marker size:", self._co_marker_size_spin)
+        self._co_marker_size_spin.valueChanged.connect(
+            lambda v: self._on_co_tail_value("tip_marker_size", "tip_marker_size", v, 4.0)
+        )
+
+        self._co_placement_label = QLabel("Automatic")
+        self._co_placement_label.setAccessibleName("Tail placement")
+        sec.add_row("Placement:", self._co_placement_label)
+
+        self._co_tail_buttons = QWidget()
+        btn_layout = QVBoxLayout(self._co_tail_buttons)
+        btn_layout.setContentsMargins(0, 0, 0, 0)
+        row1 = QHBoxLayout()
+        row2 = QHBoxLayout()
+        self._co_reset_btn = QPushButton("Reset tail placement")
+        self._co_detach_btn = QPushButton("Detach")
+        self._co_add_btn = QPushButton("Add tail")
+        self._co_remove_btn = QPushButton("Remove tail")
+        for btn in (
+            self._co_reset_btn,
+            self._co_detach_btn,
+            self._co_add_btn,
+            self._co_remove_btn,
+        ):
+            btn.setAccessibleName(btn.text())
+        row1.addWidget(self._co_reset_btn)
+        row1.addWidget(self._co_detach_btn)
+        row2.addWidget(self._co_add_btn)
+        row2.addWidget(self._co_remove_btn)
+        btn_layout.addLayout(row1)
+        btn_layout.addLayout(row2)
+        sec.add_row("", self._co_tail_buttons)
+        self._co_reset_btn.clicked.connect(self._on_co_reset_placement)
+        self._co_detach_btn.clicked.connect(self._on_co_detach)
+        self._co_add_btn.clicked.connect(self._on_co_add_tail)
+        self._co_remove_btn.clicked.connect(self._on_co_remove_tail)
+
+        self._main_layout.addWidget(sec)
+
+    # --- callout: messages and the selected tail ---
+
+    def _say(self, text: str) -> None:
+        """A short, non-modal message: the window's toast, else its status bar."""
+        self.last_message = text
+        window = self.window()
+        toast = getattr(window, "_toast", None)
+        if toast is not None and hasattr(toast, "show_message"):
+            toast.show_message(text)
+            return
+        status = getattr(window, "statusBar", None)
+        bar = status() if callable(status) else None
+        if bar is not None:
+            bar.showMessage(text, 8000)
+
+    def _session_tail_index(self, item: CalloutItem) -> int | None:
+        """The tail of the Select tool's point-editing session on *item*, if any."""
+        if self._tool_manager is None:
+            return None
+        tool = self._tool_manager.tool("select")
+        session = getattr(tool, "point_session", None)
+        if session is None or getattr(session, "item", None) is not item:
+            return None
+        index = getattr(session, "selected_tail_index", None)
+        return index if isinstance(index, int) else None
+
+    def set_callout_tail_index(self, index: int) -> None:
+        """Show tail *index* in the Tails rows (point editing calls this on a handle
+        click)."""
+        self._co_tail_index = max(0, int(index))
+        self._refresh_from_selection()
+
+    @property
+    def callout_tail_index(self) -> int:
+        return self._co_tail_index
+
+    def _tail_count(self, items: list[CalloutItem]) -> int:
+        return max((i.tail_count for i in items), default=0)
+
+    # --- callout: populate ---
+
+    def _show_callout_param_rows(self, shape: BubbleShape | None) -> None:
+        names = SHAPE_PARAM_NAMES.get(shape, ()) if shape is not None else ()
+        for name, spin in self._co_param_spins.items():
+            self._set_row_visible(self._callout_section, spin, name in names)
+
+    def _show_tail_rows(self, *, has_tail: bool, defaults: bool) -> None:
+        sec = self._callout_section
+        for w in (
+            self._co_tail_style_combo,
+            self._co_tail_form_combo,
+            self._co_tail_width_spin,
+            self._co_line_width_spin,
+            self._co_bubble_spin,
+            self._co_marker_combo,
+            self._co_marker_size_spin,
+        ):
+            self._set_row_visible(sec, w, has_tail or defaults)
+        self._set_row_visible(sec, self._co_tail_selector, not defaults)
+        self._set_row_visible(sec, self._co_placement_label, has_tail and not defaults)
+        self._set_row_visible(sec, self._co_tail_buttons, not defaults)
+
+    def _populate_callout(self, items: list[CalloutItem]) -> None:
+        sec = self._callout_section
+        shapes = [i.bubble_shape for i in items]
+        self._set_combo_data(self._co_shape_combo, shapes)
+        shape, uniform_shape = _uniform(shapes)
+        self._show_callout_param_rows(shape if uniform_shape else None)
+        for name, spin in self._co_param_spins.items():
+            self._set_spin(spin, [getattr(i, name) for i in items])
+        fits = [i.text_fit for i in items]
+        self._set_combo_data(self._co_fit_combo, fits)
+        self._set_row_visible(
+            sec, self._co_max_width_spin, all(f == TextFit.SHRINK_TO_TEXT for f in fits)
+        )
+        self._set_spin(self._co_max_width_spin, [i.max_text_width for i in items])
+        for key, pspin in self._co_padding_spins.items():
+            self._set_spin(pspin, [getattr(i, key) for i in items])
+        self._set_row_visible(sec, self._co_overflow_label, any(i.text_overflows() for i in items))
+        fill_types = [i.fill_type for i in items]
+        self._set_combo_data(self._co_fill_type_combo, fill_types)
+        edges = [i.edge_effect for i in items]
+        self._set_combo_data(self._co_edge_combo, edges)
+        self._set_row_visible(
+            sec, self._co_edge_size_spin, any(e != EdgeEffect.NONE for e in edges)
+        )
+        self._set_spin(self._co_edge_size_spin, [i.edge_size for i in items])
+        self._set_row_visible(
+            sec, self._co_bg2_picker, any(f != FillType.SOLID for f in fill_types)
+        )
+        self._set_row_visible(
+            sec, self._co_angle_spin, any(f == FillType.LINEAR for f in fill_types)
+        )
+        self._set_color(self._co_bg2_picker, None, [i.bg_color_2 for i in items])
+        self._set_spin(self._co_angle_spin, [i.gradient_angle for i in items])
+        self._set_check(self._co_header_check, [i.header_enabled for i in items])
+        self._set_color(self._co_header_color_picker, None, [i.header_color for i in items])
+
+        # Tails
+        session_index = self._session_tail_index(items[0]) if len(items) == 1 else None
+        if session_index is not None:
+            self._co_tail_index = session_index
+        count = self._tail_count(items)
+        if count == 0:
+            self._co_tail_index = 0
+            self._co_tail_label.setText("No tails")
+            self._show_tail_rows(has_tail=False, defaults=False)
+            return
+        self._co_tail_index = max(0, min(self._co_tail_index, count - 1))
+        idx = self._co_tail_index
+        self._co_tail_label.setText(f"Tail {idx + 1} of {count}")
+        self._show_tail_rows(has_tail=True, defaults=False)
+        having = [i for i in items if i.tail_count > idx]
+        tails = [i.tail(idx) for i in having]
+        self._set_combo_data(self._co_tail_style_combo, [t.style for t in tails])
+        self._set_combo_data(self._co_tail_form_combo, [t.form for t in tails])
+        self._set_spin(self._co_tail_width_spin, [i.tail_geometries()[idx].width for i in having])
+        self._set_spin(self._co_line_width_spin, [t.line_width for t in tails])
+        self._set_spin(self._co_bubble_spin, [t.bubble_count for t in tails])
+        self._set_combo_data(self._co_marker_combo, [t.tip_marker for t in tails])
+        self._set_spin(self._co_marker_size_spin, [t.tip_marker_size for t in tails])
+        autos = {t.auto_place for t in tails}
+        anchored = any(t.anchored for t in tails)
+        text = "Mixed" if len(autos) > 1 else ("Automatic" if autos == {True} else "Set by hand")
+        if anchored:
+            text += " · attached to an object"
+        self._co_placement_label.setText(text)
+
+    def _populate_callout_from_tool_defaults(self) -> None:
+        d = self._active_tool_defaults()
+        if d is None:
+            return
+        sec = self._callout_section
+        shape = d.get("bubble_shape", BubbleShape.ROUNDED_RECT)
+        if not isinstance(shape, BubbleShape):
+            shape = BubbleShape.ROUNDED_RECT
+        self._set_combo_data(self._co_shape_combo, [shape])
+        self._show_callout_param_rows(shape)
+        for name, spin in self._co_param_spins.items():
+            spec = self._CALLOUT_PARAM_SPECS[name]
+            default = {
+                "border_radius": 12.0,
+                "starburst_points": 12,
+                "starburst_depth": 0.7,
+                "cloud_lobes": 12,
+                "banner_notch": 0.12,
+                "tag_point": 0.5,
+                "hexagon_slant": 0.15,
+                "cut_corner": 12.0,
+            }[name]
+            value = d.get(name, default)
+            self._set_spin(spin, [int(value) if spec[1] else float(value)])
+        fit = d.get("text_fit", TextFit.GROW_HEIGHT)
+        self._set_combo_data(self._co_fit_combo, [fit])
+        self._set_row_visible(sec, self._co_max_width_spin, fit == TextFit.SHRINK_TO_TEXT)
+        self._set_spin(self._co_max_width_spin, [float(d.get("max_text_width", 300.0))])
+        pad = float(d.get("padding", 10.0))
+        for key, pspin in self._co_padding_spins.items():
+            self._set_spin(pspin, [float(d.get(key, pad))])
+        self._set_row_visible(sec, self._co_overflow_label, False)
+        fill_type = d.get("fill_type", FillType.SOLID)
+        self._set_combo_data(self._co_fill_type_combo, [fill_type])
+        edge = d.get("edge_effect", EdgeEffect.NONE)
+        self._set_combo_data(self._co_edge_combo, [edge])
+        self._set_row_visible(sec, self._co_edge_size_spin, edge != EdgeEffect.NONE)
+        self._set_spin(self._co_edge_size_spin, [float(d.get("edge_size", 6.0))])
+        self._set_row_visible(sec, self._co_bg2_picker, fill_type != FillType.SOLID)
+        self._set_row_visible(sec, self._co_angle_spin, fill_type == FillType.LINEAR)
+        bg2 = d.get("bg_color_2")
+        self._co_bg2_picker.color = QColor(bg2) if isinstance(bg2, QColor) else QColor("#FFE680")
+        self._set_spin(self._co_angle_spin, [float(d.get("gradient_angle", 90.0))])
+        self._set_check(self._co_header_check, [bool(d.get("header_enabled", False))])
+        hc = d.get("header_color")
+        self._co_header_color_picker.color = (
+            QColor(hc) if isinstance(hc, QColor) else QColor("#333333")
+        )
+        self._show_tail_rows(has_tail=True, defaults=True)
+        self._set_combo_data(self._co_tail_style_combo, [d.get("tail_style", TailStyle.STRAIGHT)])
+        self._set_combo_data(self._co_tail_form_combo, [d.get("tail_form", TailForm.WEDGE)])
+        self._set_spin(self._co_tail_width_spin, [float(d.get("tail_width", 20.0))])
+        self._set_spin(self._co_line_width_spin, [float(d.get("line_width", 2.0))])
+        self._set_spin(self._co_bubble_spin, [int(d.get("bubble_count", 4))])
+        self._set_combo_data(self._co_marker_combo, [d.get("tip_marker", TipMarker.NONE)])
+        self._set_spin(self._co_marker_size_spin, [float(d.get("tip_marker_size", 8.0))])
+
+    # --- callout: body, fill and header handlers ---
+
+    def _on_co_shape_changed(self, index: int) -> None:
+        if self._updating or index < 0:
+            return
+        shape = self._co_shape_combo.itemData(index)
+        if not isinstance(shape, BubbleShape):
+            return
+        if self._set_default("bubble_shape", shape):
+            self._refresh_from_selection()
+            return
+        self._push_property(self._selected_callouts(), "bubble_shape", shape)
+
+    def _on_co_param_changed(self, name: str, value: float) -> None:
+        if self._updating:
+            return
+        _label, is_int, lo, _hi, _dec, _suffix = self._CALLOUT_PARAM_SPECS[name]
+        if value < lo:
+            return
+        new_value: float | int = int(value) if is_int else float(value)
+        if self._set_default(name, new_value):
+            return
+        self._push_property(self._selected_callouts(), name, new_value)
+
+    def _on_co_fit_changed(self, index: int) -> None:
+        if self._updating or index < 0:
+            return
+        fit = self._co_fit_combo.itemData(index)
+        if not isinstance(fit, TextFit):
+            return
+        if self._set_default("text_fit", fit):
+            self._refresh_from_selection()
+            return
+        self._push_property(self._selected_callouts(), "text_fit", fit)
+
+    def _on_co_value_changed(self, prop: str, value: float, low: float) -> None:
+        if self._updating or value < low:
+            return
+        if self._set_default(prop, float(value)):
+            return
+        self._push_property(self._selected_callouts(), prop, float(value))
+
+    def _on_co_edge_changed(self, index: int) -> None:
+        if self._updating or index < 0:
+            return
+        edge = self._co_edge_combo.itemData(index)
+        if not isinstance(edge, EdgeEffect):
+            return
+        if self._set_default("edge_effect", edge):
+            self._refresh_from_selection()
+            return
+        self._push_property(self._selected_callouts(), "edge_effect", edge)
+
+    def _on_co_fill_type_changed(self, index: int) -> None:
+        if self._updating or index < 0:
+            return
+        kind = self._co_fill_type_combo.itemData(index)
+        if not isinstance(kind, FillType):
+            return
+        if self._set_default("fill_type", kind):
+            self._refresh_from_selection()
+            return
+        self._push_property(self._selected_callouts(), "fill_type", kind)
+
+    def _on_co_color_changed(self, prop: str, color: QColor) -> None:
+        if self._updating:
+            return
+        if self._set_default(prop, QColor(color)):
+            return
+        self._push_property(self._selected_callouts(), prop, QColor(color))
+
+    def _on_co_header_clicked(self, checked: bool) -> None:
+        if self._updating:
+            return
+        self._co_header_check.setTristate(False)
+        if checked:
+            if self._in_tool_defaults_mode():
+                d = self._active_tool_defaults() or {}
+                shapes = [d.get("bubble_shape", BubbleShape.ROUNDED_RECT)]
+            else:
+                shapes = [i.bubble_shape for i in self._selected_callouts()]
+            if any(s not in FLAT_TOP_SHAPES for s in shapes):
+                self._updating = True
+                try:
+                    self._co_header_check.setChecked(False)
+                finally:
+                    self._updating = False
+                self._say(self.HEADER_NEEDS_FLAT_TOP)
+                self._refresh_from_selection()
+                return
+        if self._set_default("header_enabled", bool(checked)):
+            return
+        self._push_property(self._selected_callouts(), "header_enabled", bool(checked))
+
+    # --- callout: tail handlers ---
+
+    def _push_tails(
+        self,
+        label: str,
+        mutate: Callable[[CalloutItem, list[CalloutTail]], list[CalloutTail] | None],
+    ) -> bool:
+        """One SetTailsCommand over the selected callouts; *mutate* returns the new list,
+        or None to leave that callout alone. True when a command was pushed."""
+        entries: list[tuple[CalloutItem, list[CalloutTail], list[CalloutTail]]] = []
+        for item in self._editable(self._selected_callouts()):
+            old = item.tails
+            new = mutate(item, [t.copy() for t in old])
+            if new is not None:
+                entries.append((item, old, new))
+        if not entries:
+            return False
+        self._push(SetTailsCommand(entries, label))
+        return True
+
+    def _on_co_step_tail(self, step: int) -> None:
+        items = self._selected_callouts()
+        count = self._tail_count(items)
+        if count == 0:
+            self._say("This callout has no tails. Press Add tail to give it one.")
+            return
+        self._co_tail_index = (self._co_tail_index + step) % count
+        self._refresh_from_selection()
+
+    def _on_co_tail_combo(self, combo: QComboBox, attr: str, key: str, index: int) -> None:
+        if self._updating or index < 0:
+            return
+        value = combo.itemData(index)
+        if value is None:
+            return
+        if self._set_default(key, value):
+            return
+        idx = self._co_tail_index
+
+        def mutate(_item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            if idx >= len(tails):
+                return None
+            setattr(tails[idx], attr, value)
+            return tails
+
+        self._push_tails(f"Change tail {attr.replace('_', ' ')}", mutate)
+
+    def _on_co_tail_value(self, attr: str, key: str, value: float, low: float) -> None:
+        if self._updating or value < low:
+            return
+        if self._set_default(key, value):
+            return
+        idx = self._co_tail_index
+
+        def mutate(_item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            if idx >= len(tails):
+                return None
+            setattr(tails[idx], attr, value)
+            return tails
+
+        self._push_tails(f"Change tail {attr.replace('_', ' ')}", mutate)
+
+    def _on_co_tail_width_changed(self, value: float) -> None:
+        if self._updating or value < 4.0:
+            return
+        if self._set_default("tail_width", float(value)):
+            return
+        idx = self._co_tail_index
+
+        def mutate(item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            if idx >= len(tails):
+                return None
+            geom = item.tail_geometries()[idx]
+            outline = item.outline()
+            frac = clamp_width(float(value) / outline.total, outline)
+            mid = (geom.base_start + width_fraction(geom.base_start, geom.base_end) / 2) % 1.0
+            tails[idx].base_start = (mid - frac / 2) % 1.0
+            tails[idx].base_end = (mid + frac / 2) % 1.0
+            return tails
+
+        self._push_tails("Change tail width", mutate)
+
+    def _on_co_reset_placement(self) -> None:
+        idx = self._co_tail_index
+        items = self._selected_callouts()
+        if self._tail_count(items) == 0:
+            self._say("This callout has no tails.")
+            return
+        if all(i.tail(idx).auto_place for i in items if i.tail_count > idx):
+            self._say("This tail is already placed automatically.")
+            return
+
+        def mutate(_item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            if idx >= len(tails) or tails[idx].auto_place:
+                return None
+            tails[idx].auto_place = True
+            return tails
+
+        self._push_tails("Reset tail placement", mutate)
+
+    def _on_co_detach(self) -> None:
+        idx = self._co_tail_index
+        items = self._selected_callouts()
+        if self._tail_count(items) == 0:
+            self._say("This callout has no tails.")
+            return
+        if not any(i.tail(idx).anchored for i in items if i.tail_count > idx):
+            self._say("This tail is not attached to an object.")
+            return
+
+        def mutate(item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            if idx >= len(tails) or not tails[idx].anchored:
+                return None
+            tails[idx].tip = item.resolved_tip(idx)
+            tails[idx].anchor_id = None
+            tails[idx].anchor_point = None
+            return tails
+
+        self._push_tails("Detach callout tail", mutate)
+
+    def _on_co_add_tail(self) -> None:
+        idx = self._co_tail_index
+
+        def mutate(item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            defaults = tails[idx] if idx < len(tails) else None
+            tails.append(item.new_tail(defaults=defaults))
+            return tails
+
+        items = self._selected_callouts()
+        if not items:
+            self._say("Select a callout first, then press Add tail.")
+            return
+        if self._push_tails("Add callout tail", mutate):
+            self._co_tail_index = max(i.tail_count for i in items) - 1
+            self._refresh_from_selection()
+
+    def _on_co_remove_tail(self) -> None:
+        idx = self._co_tail_index
+        items = self._selected_callouts()
+        if self._tail_count(items) == 0:
+            self._say("This callout has no tails.")
+            return
+
+        def mutate(_item: CalloutItem, tails: list[CalloutTail]) -> list[CalloutTail] | None:
+            if idx >= len(tails):
+                return None
+            del tails[idx]
+            return tails
+
+        if self._push_tails("Remove callout tail", mutate):
+            self._co_tail_index = max(0, idx - 1)
+            self._refresh_from_selection()
+
     def _build_info_section(self) -> None:
         self._info_section = CollapsibleSection("Item Info")
         self._type_label = QLabel("")
@@ -1690,6 +2385,9 @@ class PropertyPanel(QDockWidget):
         """The selected items with one opacity of their own: groups and non-vector items."""
         return [i for i in self._selected_items() if not isinstance(i, VectorItem)]
 
+    def _selected_callouts(self) -> list[CalloutItem]:
+        return [i for i in self._selected_items() if isinstance(i, CalloutItem)]
+
     def _selected_text_items(self) -> list[_TextLike]:
         return [i for i in self._selected_items() if isinstance(i, (TextItem, CalloutItem))]
 
@@ -1747,6 +2445,15 @@ class PropertyPanel(QDockWidget):
             self._shadow_section.setVisible(all_shadow)
             self._text_section.setVisible(all_text or in_tool_defaults)
             self._text_box_section.setVisible(all_text or in_tool_defaults)
+            all_callouts = has_selection and all(isinstance(i, CalloutItem) for i in items)
+            in_callout_defaults = not has_selection and self._active_tool_id == "callout"
+            self._callout_section.setVisible(all_callouts or in_callout_defaults)
+            # A callout's corner radius and its four paddings live in the Callout section
+            callout_box = all_callouts or in_callout_defaults
+            self._set_row_visible(
+                self._text_box_section, self._text_corner_radius_spin, not callout_box
+            )
+            self._set_row_visible(self._text_box_section, self._text_padding_spin, not callout_box)
             self._info_section.setVisible(has_selection)
             self._canvas_section.setVisible(
                 not has_selection and not in_tool_defaults and not in_vector_defaults
@@ -1766,12 +2473,16 @@ class PropertyPanel(QDockWidget):
                 self._populate_appearance_from_tool_defaults()
             elif in_tool_defaults:
                 self._populate_from_tool_defaults()
+                if in_callout_defaults:
+                    self._populate_callout_from_tool_defaults()
             elif items:
                 self._populate_transform(items)
                 if all_vector:
                     self._populate_appearance(self._selected_vectors())
                 if all_text:
                     self._populate_text(self._selected_text_items(), all_text_items)
+                if all_callouts:
+                    self._populate_callout(self._selected_callouts())
                 if all_arrows:
                     self._populate_arrow(self._selected_arrows())
                 if all_arcs:

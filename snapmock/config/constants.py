@@ -140,12 +140,58 @@ class BubbleShape(Enum):
     CLOUD = "cloud"
     STARBURST = "starburst"
     PILL = "pill"
+    BANNER = "banner"
+    TAG = "tag"
+    HEXAGON = "hexagon"
+    CUT_CORNER = "cut_corner"
 
 
 class TailStyle(Enum):
     STRAIGHT = "straight"
     CURVED = "curved"
     ELBOW = "elbow"
+
+
+class TailForm(Enum):
+    """How a callout tail's path is drawn (Text & Callout PRD 4.8.4)."""
+
+    WEDGE = "wedge"
+    LINE = "line"
+    BUBBLES = "bubbles"
+
+
+class TipMarker(Enum):
+    """The mark drawn at a callout tail's tip (Text & Callout PRD 4.9)."""
+
+    NONE = "none"
+    DOT = "dot"
+    ARROWHEAD = "arrowhead"
+    CIRCLE = "circle"
+
+
+class TextFit(Enum):
+    """How a callout's text and body fit each other (Text & Callout PRD 4.7.3)."""
+
+    FIXED = "fixed"
+    GROW_HEIGHT = "grow_height"
+    SHRINK_TO_TEXT = "shrink_to_text"
+    SCALE_TEXT = "scale_text"
+
+
+class EdgeEffect(Enum):
+    """A callout's 3D edge (Text & Callout PRD 4.11.3): a flat bevel or a rounded fillet."""
+
+    NONE = "none"
+    BEVEL = "bevel"
+    FILLET = "fillet"
+
+
+class FillType(Enum):
+    """A callout body's fill (Text & Callout PRD 4.11.1)."""
+
+    SOLID = "solid"
+    LINEAR = "linear"
+    RADIAL = "radial"
 
 
 class TailBaseEdge(Enum):

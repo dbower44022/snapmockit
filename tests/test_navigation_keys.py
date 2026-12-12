@@ -326,10 +326,12 @@ def test_escape_ends_text_editing_so_v_switches_tools(main_window: MainWindow) -
     window.activateWindow()
     QTest.qWaitForWindowActive(window)
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=view.mapFromScene(300, 300))
-    editor = QApplication.focusWidget()
-    assert editor is not None and editor is not view  # the in-place editor has the keys
-    QTest.keyClicks(editor, "Hello")
-    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    # The in-place editor lives in the canvas (Text PRD 2.4): the view keeps the focus
+    # and passes the keys to the editor, which is the scene's focus item.
+    scene = view.scene()
+    assert scene is not None and scene.focusItem() is not None
+    QTest.keyClicks(view, "Hello")
+    QTest.keyClick(view, Qt.Key.Key_Escape)
     QTest.keyClick(QApplication.focusWidget() or view, Qt.Key.Key_V)
     texts = [
         i.text_document.toPlainText()

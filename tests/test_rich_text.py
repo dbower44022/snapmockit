@@ -1,7 +1,7 @@
 """Tests for the rich text engine: QTextDocument-based TextItem/CalloutItem."""
 
 import pytest
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import QApplication
 
@@ -805,28 +805,35 @@ def test_callout_tail_style_setter() -> None:
 
 def test_callout_tail_width_default() -> None:
     item = CalloutItem(text="Test")
-    assert item.tail_width == 20.0
+    assert item.tail_width == pytest.approx(20.0, abs=0.01)
 
 
 def test_callout_tail_width_clamped() -> None:
     item = CalloutItem(text="Test")
     item.tail_width = 2.0
-    assert item.tail_width == 4.0
+    assert item.tail_width == pytest.approx(4.0, abs=0.01)
     item.tail_width = 200.0
-    assert item.tail_width == 100.0
+    assert item.tail_width == pytest.approx(100.0, abs=0.01)
 
 
 def test_callout_tail_base_position_default() -> None:
-    item = CalloutItem(text="Test")
-    assert item.tail_base_position == 0.5
+    """The default tail leaves the bottom edge facing its tip, below the body."""
+    item = CalloutItem(text="Test", rect=QRectF(0, 0, 200, 80), tail_tip=QPointF(100, 160))
+    assert item.tail_base_position == pytest.approx(0.5, abs=0.01)
 
 
 def test_callout_tail_base_position_clamped() -> None:
-    item = CalloutItem(text="Test")
-    item.tail_base_position = -0.5
-    assert item.tail_base_position == 0.0
-    item.tail_base_position = 1.5
-    assert item.tail_base_position == 1.0
+    from snapmock.config.constants import TailBaseEdge
+
+    item = CalloutItem(text="Test", rect=QRectF(0, 0, 200, 80), tail_tip=QPointF(100, 160))
+    item.tail_base_edge = TailBaseEdge.BOTTOM
+    item.tail_base_position = -0.5  # clamped to the bottom edge's left end
+    center = item.tail_geometries()[0].center
+    assert abs(center.x() - 0) < 12 and abs(center.y() - 80) < 12
+    item.tail_base_edge = TailBaseEdge.BOTTOM
+    item.tail_base_position = 1.5  # clamped to its right end
+    center = item.tail_geometries()[0].center
+    assert abs(center.x() - 200) < 12 and abs(center.y() - 80) < 12
 
 
 def test_callout_tail_base_edge_default() -> None:
@@ -869,51 +876,54 @@ def test_callout_starburst_points_clamped() -> None:
 def test_callout_serialize_new_properties() -> None:
     from snapmock.config.constants import BorderStyle, BubbleShape, TailBaseEdge, TailStyle
 
-    item = CalloutItem(text="Test")
-    item._bubble_shape = BubbleShape.ELLIPSE
-    item._tail_style = TailStyle.CURVED
-    item._tail_width = 30.0
-    item._tail_base_position = 0.3
-    item._tail_base_edge = TailBaseEdge.RIGHT
-    item._tail_control_point = QPointF(50, 75)
-    item._border_style = BorderStyle.DASHED
-    item._starburst_points = 16
-    item._auto_height = False
+    item = CalloutItem(text="Test", rect=QRectF(0, 0, 200, 80), tail_tip=QPointF(300, 40))
+    item.bubble_shape = BubbleShape.ELLIPSE
+    item.tail_style = TailStyle.CURVED
+    item.tail_base_edge = TailBaseEdge.RIGHT
+    item.tail_width = 30.0
+    item.tail_control_point = QPointF(50, 75)
+    item.border_style = BorderStyle.DASHED
+    item.starburst_points = 16
+    item.auto_height = False
 
     data = item.serialize()
     assert data["bubble_shape"] == "ellipse"
     assert data["tail_style"] == "curved"
-    assert data["tail_width"] == 30.0
-    assert data["tail_base_position"] == 0.3
+    assert data["tail_width"] == pytest.approx(30.0, abs=0.1)
     assert data["tail_base_edge"] == "right"
     assert data["tail_control_point"] == [50.0, 75.0]
     assert data["border_style"] == "dashed"
     assert data["starburst_points"] == 16
     assert data["auto_height"] is False
+    assert data["text_fit"] == "fixed"
+    assert len(data["tails"]) == 1
+    assert data["tails"][0]["style"] == "curved"
+    assert data["tails"][0]["auto_place"] is False
 
 
 def test_callout_deserialize_new_properties_roundtrip() -> None:
-    from snapmock.config.constants import BorderStyle, BubbleShape, TailBaseEdge, TailStyle
+    from snapmock.config.constants import BorderStyle, BubbleShape, TailForm, TailStyle
 
     item = CalloutItem(text="Test")
-    item._bubble_shape = BubbleShape.STARBURST
-    item._tail_style = TailStyle.ELBOW
-    item._tail_width = 40.0
-    item._tail_base_position = 0.7
-    item._tail_base_edge = TailBaseEdge.LEFT
-    item._tail_control_point = QPointF(30, 60)
-    item._border_style = BorderStyle.DOTTED
-    item._starburst_points = 20
-    item._auto_height = False
+    item.bubble_shape = BubbleShape.STARBURST
+    item.tail_style = TailStyle.ELBOW
+    item.tail_form = TailForm.LINE
+    item.tail_control_point = QPointF(30, 60)
+    item.border_style = BorderStyle.DOTTED
+    item.starburst_points = 20
+    item.auto_height = False
+    tail = item.tail(0)
+    tail.auto_place = False
+    tail.base_start, tail.base_end = 0.4, 0.45
+    item.set_tail(0, tail)
 
-    data = item.serialize()
-    restored = CalloutItem.deserialize(data)
+    restored = CalloutItem.deserialize(item.serialize())
 
     assert restored.bubble_shape == BubbleShape.STARBURST
     assert restored.tail_style == TailStyle.ELBOW
-    assert restored.tail_width == 40.0
-    assert restored.tail_base_position == 0.7
-    assert restored.tail_base_edge == TailBaseEdge.LEFT
+    assert restored.tail_form == TailForm.LINE
+    assert restored.tail(0).base_start == pytest.approx(0.4)
+    assert restored.tail(0).base_end == pytest.approx(0.45)
     assert restored.tail_control_point is not None
     assert restored.tail_control_point.x() == 30.0
     assert restored.border_style == BorderStyle.DOTTED
@@ -937,8 +947,8 @@ def test_callout_deserialize_backward_compat_new_properties() -> None:
     item = CalloutItem.deserialize(data)
     assert item.bubble_shape == BubbleShape.ROUNDED_RECT
     assert item.tail_style == TailStyle.STRAIGHT
-    assert item.tail_width == 20.0
-    assert item.tail_base_position == 0.5
+    assert item.tail_width == pytest.approx(20.0, abs=0.01)
+    assert item.tail_base_position == pytest.approx(0.5, abs=0.01)
     assert item.tail_base_edge == TailBaseEdge.AUTO
     assert item.tail_control_point is None
     assert item.border_style == BorderStyle.SOLID
@@ -947,18 +957,18 @@ def test_callout_deserialize_backward_compat_new_properties() -> None:
 
 def test_callout_combined_path_has_area(qapp: QApplication) -> None:
     item = CalloutItem(text="Test")
-    path = item._combined_path()
-    assert not path.isEmpty()
+    assert not item.shape().isEmpty()
+    assert not item.body_path().isEmpty()
 
 
 def test_callout_scale_geometry_scales_tail_width() -> None:
     item = CalloutItem(text="Test")
-    item._tail_width = 20.0
-    item._tail_control_point = QPointF(50, 100)
+    before = item.tail_width
+    item.tail_control_point = QPointF(50, 100)
     item.scale_geometry(2.0, 2.0)
-    assert item._tail_width == 40.0
-    assert item._tail_control_point is not None
-    assert item._tail_control_point.x() == 100.0
+    assert item.tail_width == pytest.approx(before * 2, rel=0.05)
+    assert item.tail_control_point is not None
+    assert item.tail_control_point.x() == 100.0
 
 
 # --- Phase 4: TextFormatCommand and MoveTailCommand ---
@@ -1039,41 +1049,44 @@ def test_text_edit_command_no_merge_paragraph_op() -> None:
     assert not cmd1.merge_with(cmd2)
 
 
+def _moved(item: CalloutItem, tip: QPointF) -> tuple:
+    old = item.tail(0)
+    new = old.copy()
+    new.tip = QPointF(tip)
+    return old, new
+
+
 def test_move_tail_command_redo() -> None:
-    from snapmock.config.constants import TailBaseEdge
-
     item = CalloutItem(text="Test")
-    old_tip = QPointF(100, 160)
-    new_tip = QPointF(200, 200)
-    item.tail_tip = old_tip
-
-    cmd = MoveTailCommand(item, old_tip, new_tip, 0.5, 0.7, "auto", "bottom")
+    item.tail_tip = QPointF(100, 160)
+    old, new = _moved(item, QPointF(200, 200))
+    new.auto_place = False
+    cmd = MoveTailCommand(item, 0, old, new)
     cmd.redo()
     assert item.tail_tip.x() == 200.0
-    assert item.tail_base_position == 0.7
-    assert item.tail_base_edge == TailBaseEdge.BOTTOM
+    assert not item.tail(0).auto_place
 
 
 def test_move_tail_command_undo() -> None:
-    from snapmock.config.constants import TailBaseEdge
-
     item = CalloutItem(text="Test")
-    old_tip = QPointF(100, 160)
-    new_tip = QPointF(200, 200)
-    item.tail_tip = old_tip
-
-    cmd = MoveTailCommand(item, old_tip, new_tip, 0.5, 0.7, "auto", "bottom")
+    item.tail_tip = QPointF(100, 160)
+    old, new = _moved(item, QPointF(200, 200))
+    new.auto_place = False
+    cmd = MoveTailCommand(item, 0, old, new)
     cmd.redo()
     cmd.undo()
     assert item.tail_tip.x() == 100.0
-    assert item.tail_base_position == 0.5
-    assert item.tail_base_edge == TailBaseEdge.AUTO
+    assert item.tail(0).auto_place
 
 
 def test_move_tail_command_merge() -> None:
     item = CalloutItem(text="Test")
-    cmd1 = MoveTailCommand(item, QPointF(100, 160), QPointF(110, 165), 0.5, 0.5, "auto", "auto")
-    cmd2 = MoveTailCommand(item, QPointF(110, 165), QPointF(120, 170), 0.5, 0.6, "auto", "auto")
+    item.tail_tip = QPointF(100, 160)
+    old1, new1 = _moved(item, QPointF(110, 165))
+    cmd1 = MoveTailCommand(item, 0, old1, new1)
+    cmd1.redo()
+    old2, new2 = _moved(item, QPointF(120, 170))
+    cmd2 = MoveTailCommand(item, 0, old2, new2)
     assert cmd1.merge_with(cmd2)
     # After merge, undo goes back to original
     cmd1.undo()
@@ -1173,8 +1186,8 @@ def test_text_border_style_backward_compat() -> None:
 def test_move_tail_command_no_merge_different_items() -> None:
     item1 = CalloutItem(text="A")
     item2 = CalloutItem(text="B")
-    cmd1 = MoveTailCommand(item1, QPointF(0, 0), QPointF(1, 1), 0.5, 0.5, "auto", "auto")
-    cmd2 = MoveTailCommand(item2, QPointF(0, 0), QPointF(1, 1), 0.5, 0.5, "auto", "auto")
+    cmd1 = MoveTailCommand(item1, 0, *_moved(item1, QPointF(1, 1)))
+    cmd2 = MoveTailCommand(item2, 0, *_moved(item2, QPointF(1, 1)))
     assert not cmd1.merge_with(cmd2)
 
 

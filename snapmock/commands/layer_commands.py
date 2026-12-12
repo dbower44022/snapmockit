@@ -86,11 +86,13 @@ class DuplicateLayerCommand(BaseCommand):
             self._layer = source.clone()
             self._layer.item_ids = []
             # Top-level items: a group's clone carries its members
-            self._clones = [
-                item.clone()
-                for item in self._scene.annotation_items()
-                if item.layer_id == self._source_id
+            originals = [
+                item for item in self._scene.annotation_items() if item.layer_id == self._source_id
             ]
+            self._clones = [item.clone() for item in originals]
+            from snapmock.items.callout_item import link_copied_anchors
+
+            link_copied_anchors(originals, self._clones)
         self._mgr.insert_layer(self._layer, self._mgr.index_of(self._source_id) + 1)
         for clone in self._clones:
             clone.layer_id = self._layer.layer_id

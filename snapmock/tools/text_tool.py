@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import math
+from typing import TYPE_CHECKING, cast
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetricsF,
+    QGuiApplication,
     QKeyEvent,
     QMouseEvent,
+    QPainter,
+    QPalette,
     QPen,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTransform,
 )
 from PyQt6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QGraphicsItem,
+    QGraphicsProxyWidget,
     QGraphicsRectItem,
     QTextEdit,
     QToolBar,
@@ -24,6 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from snapmock.commands.add_item import AddItemCommand
+from snapmock.commands.modify_property import ModifyPropertyCommand
 from snapmock.commands.remove_item import RemoveItemCommand
 from snapmock.commands.text_edit_command import TextEditCommand
 from snapmock.config.constants import (
@@ -40,6 +51,7 @@ from snapmock.config.constants import (
     BorderStyle,
     VerticalAlign,
 )
+from snapmock.core.rich_text_mixin import TextFrame
 from snapmock.core.theme_manager import current_theme
 from snapmock.items.callout_item import CalloutItem
 from snapmock.items.text_item import TextItem
@@ -224,6 +236,101 @@ class _RichTextEditor(QTextEdit):
             self.textCursor().insertText(mime.text())
 
 
+class _InPlaceEditor(_RichTextEditor):
+    """The in-canvas editor (Text PRD 2.4). It handles the keys, the mouse and the cursor,
+    and paints only the cursor and the selection: the item itself goes on drawing its
+    text, so what is typed looks exactly as it will once typing ends."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._caret_on = True
+        self._blink = QTimer(self)
+        flash = QApplication.cursorFlashTime()
+        self._blink.setInterval(max(250, flash // 2) if flash > 0 else 500)
+        self._blink.timeout.connect(self._toggle_caret)
+        self._blink.start()
+        self.cursorPositionChanged.connect(self._restart_caret)
+        self.selectionChanged.connect(self._repaint)
+
+    def stop_blinking(self) -> None:
+        self._blink.stop()
+
+    def _toggle_caret(self) -> None:
+        self._caret_on = not self._caret_on
+        self._repaint()
+
+    def _restart_caret(self) -> None:
+        self._caret_on = True
+        self._blink.start()
+        self._repaint()
+
+    def _repaint(self) -> None:
+        vp = self.viewport()
+        if vp is not None:
+            vp.update()
+
+    def paintEvent(self, event: object) -> None:  # noqa: N802
+        vp = self.viewport()
+        doc = self.document()
+        if vp is None or doc is None:
+            return
+        painter = QPainter(vp)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            highlight = QColor(current_theme().accent)
+            highlight.setAlpha(90)
+            for rect in _selection_rects(doc, cursor.selectionStart(), cursor.selectionEnd()):
+                painter.fillRect(rect, highlight)
+        elif self._caret_on and self.cursorWidth() > 0:
+            r = self.cursorRect(cursor)
+            fg = cursor.charFormat().foreground()
+            color = QColor(fg.color()) if fg.style() != Qt.BrushStyle.NoBrush else QColor("black")
+            painter.fillRect(QRectF(r.x(), r.y(), self.cursorWidth(), r.height()), color)
+        painter.end()
+
+
+def _selection_rects(doc: QTextDocument, start: int, end: int) -> list[QRectF]:
+    """The line-by-line rectangles of the selection from *start* to *end*."""
+    rects: list[QRectF] = []
+    layout = doc.documentLayout()
+    if layout is None:
+        return rects
+    block = doc.findBlock(start)
+    while block.isValid() and block.position() <= end:
+        text_layout = block.layout()
+        if text_layout is None:
+            block = block.next()
+            continue
+        origin = layout.blockBoundingRect(block).topLeft()
+        bpos = block.position()
+        for i in range(text_layout.lineCount()):
+            line = text_layout.lineAt(i)
+            ls = bpos + line.textStart()
+            le = ls + line.textLength()
+            s = max(start, ls)
+            e = min(end, le)
+            if s > e or (s == e and end <= le):
+                continue
+            x1 = _cursor_x(line, s - bpos)
+            x2 = _cursor_x(line, e - bpos)
+            if end > le:  # the selection runs on past this line's end
+                x2 = max(x2, line.naturalTextWidth() + line.x()) + 4
+            left, right = min(x1, x2), max(x1, x2)
+            rects.append(
+                QRectF(origin.x() + left, origin.y() + line.y(), right - left, line.height())
+            )
+        block = block.next()
+    return rects
+
+
+def _cursor_x(line: object, pos: int) -> float:
+    value = line.cursorToX(pos)  # type: ignore[attr-defined]
+    if isinstance(value, tuple):
+        return float(value[0])
+    return float(value)
+
+
 class TextTool(BaseTool):
     """Click to place text, drag to define a text box, or click existing text to edit."""
 
@@ -244,7 +351,10 @@ class TextTool(BaseTool):
     def __init__(self) -> None:
         super().__init__()
         self._editing_item: _TextLike | None = None
-        self._editor: _RichTextEditor | None = None
+        self._editor: _InPlaceEditor | None = None
+        self._proxy: QGraphicsProxyWidget | None = None
+        self._outline: QGraphicsRectItem | None = None
+        self._editing_part: str = "body"
         self._find_bar: FindReplaceBar | None = None
         self._old_html: str = ""
         # Drag-to-create state
@@ -294,7 +404,7 @@ class TextTool(BaseTool):
         return "Click to place text | Drag to define text box | Click existing text to edit"
 
     @property
-    def active_editor(self) -> _RichTextEditor | None:
+    def active_editor(self) -> _InPlaceEditor | None:
         """The active editor widget, if currently editing. Used by PropertyPanel."""
         return self._editor
 
@@ -393,15 +503,14 @@ class TextTool(BaseTool):
         clicked_item = self._text_item_at(scene_pos)
 
         if clicked_item is not None and clicked_item is self._editing_item:
-            # Clicking inside the item we're already editing — let the editor handle it
-            return False
+            return self._press_in_editing_item(clicked_item, scene_pos)
 
         # Finish any current editing first
         self._finish_editing()
 
         if clicked_item is not None:
-            # Edit existing text item
-            self._start_editing(clicked_item)
+            # Edit existing text item, at the part under the click
+            self.start_editing_at(clicked_item, scene_pos)
         elif self._locked_text_item_at(scene_pos) is not None:
             # A locked text item is not edited, and no new box is started over it
             return True
@@ -418,6 +527,29 @@ class TextTool(BaseTool):
             preview.setRect(QRectF(scene_pos, scene_pos))
             self._scene.addItem(preview)
             self._drag_preview = preview
+        return True
+
+    def _press_in_editing_item(self, item: _TextLike, scene_pos: QPointF) -> bool:
+        """A press on the item being typed in. Inside the text being typed the editor takes
+        it; on a callout's other text, typing moves there (Text & Callout PRD 4.11.2)."""
+        proxy = self._proxy
+        in_editor = proxy is not None and proxy.contains(proxy.mapFromScene(scene_pos))
+        if isinstance(item, CalloutItem):
+            local = item.mapFromScene(scene_pos)
+            band = item.header_band_rect()
+            in_header = band is not None and band.contains(local)
+            in_body = not in_header and item.text_area_rect().contains(local)
+            if in_header and self._editing_part != "header":
+                self.start_editing_at(item, scene_pos)
+                return True
+            if in_body and self._editing_part != "body":
+                self.start_editing_at(item, scene_pos)
+                return True
+            if not (in_header or in_body):
+                return True
+        if in_editor:
+            return False
+        self._place_cursor(scene_pos)
         return True
 
     def mouse_move(self, event: QMouseEvent) -> bool:
@@ -594,58 +726,112 @@ class TextTool(BaseTool):
         self._drag_start = None
         self._is_dragging = False
 
-    def _start_editing(self, item: _TextLike) -> None:
-        """Show a rich text editor overlay on the item."""
-        view = self._view
-        if view is None:
+    def start_editing_at(self, item: _TextLike, scene_pos: QPointF | None = None) -> None:
+        """Start typing in *item* at *scene_pos* (Text PRD 2.4, 4.11.2).
+
+        On a callout whose header strip shows, a position inside the strip types in the
+        header; anywhere else types in the body. With a position, the cursor goes there;
+        without one, all the text is selected.
+        """
+        part = "body"
+        if scene_pos is not None and isinstance(item, CalloutItem) and item.header_shown:
+            band = item.header_band_rect()
+            if band is not None and band.contains(item.mapFromScene(scene_pos)):
+                part = "header"
+        if self._editing_item is item and self._editing_part == part:
+            if scene_pos is not None:
+                self._place_cursor(scene_pos)
             return
-        viewport = view.viewport()
-        if viewport is None:
+        self._finish_editing()
+        self._start_editing(item, part)
+        if scene_pos is not None:
+            self._place_cursor(scene_pos)
+
+    def _place_cursor(self, scene_pos: QPointF) -> None:
+        editor, proxy = self._editor, self._proxy
+        if editor is None or proxy is None:
             return
+        local = proxy.mapFromScene(scene_pos)
+        cursor = editor.cursorForPosition(local.toPoint())
+        editor.setTextCursor(cursor)
+
+    def _part_document(self, item: _TextLike, part: str) -> QTextDocument:
+        if part == "header" and isinstance(item, CalloutItem):
+            return item.header_document
+        return item.text_document
+
+    def _part_frame(self, item: _TextLike, part: str) -> TextFrame | None:
+        if isinstance(item, CalloutItem):
+            frame = item.header_frame() if part == "header" else item.text_frame()
+            return cast("TextFrame | None", frame)
+        return item.text_frame()
+
+    def _start_editing(self, item: _TextLike, part: str = "body") -> None:
+        """Type in place: an editor inside the canvas, over the item's own text area.
+
+        The item stays drawn — fill, border, shadow, tails — and only skips the text the
+        editor draws (Text PRD 2.4). The editor is a child of the item, so it zooms,
+        rotates and flips with it, and it lays the text out at the item's own width.
+        """
+        if self._scene is None:
+            return
+        if part == "header" and (not isinstance(item, CalloutItem) or item.header_frame() is None):
+            part = "body"
 
         self._editing_item = item
-        self._old_html = item.html()
+        self._editing_part = part
+        doc = self._part_document(item, part)
+        self._old_html = doc.toHtml()
         item.is_editing = True
 
         # Ensure the item is selected so PropertyPanel can show/edit its properties
         if self._selection_manager is not None:
             self._selection_manager.select_items([item])
 
-        # Hide the item's painted text by making it invisible during editing
-        item.setOpacity(0.0)
-
-        # Create the editor as a child of the viewport
-        editor = _RichTextEditor(viewport)
+        editor = _InPlaceEditor()
         self._editor = editor
-
-        # Hide scrollbars — the text box auto-sizes, so scrollbars are never needed
+        editor.setFrameShape(QFrame.Shape.NoFrame)
         editor.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        editor.setViewportMargins(0, 0, 0, 0)
+        editor.setContentsMargins(0, 0, 0, 0)
+        editor.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        editor.setAutoFillBackground(False)
+        vp = editor.viewport()
+        if vp is not None:
+            vp.setAutoFillBackground(False)
+        palette = editor.palette()
+        palette.setColor(QPalette.ColorRole.Base, QColor(0, 0, 0, 0))
+        palette.setColor(QPalette.ColorRole.Window, QColor(0, 0, 0, 0))
+        palette.setColor(
+            QPalette.ColorRole.Text, QGuiApplication.palette().color(QPalette.ColorRole.Text)
+        )
+        editor.setPalette(palette)
+        editor.setStyleSheet("_RichTextEditor { background: transparent; border: none; }")
 
-        # Share the item's document — edits go directly to the item
-        editor.setDocument(item.text_document)
-
-        # Disable word wrapping in the editor during edit mode (auto_width)
+        # Share the document — edits go directly to the item
+        editor.setDocument(doc)
         if isinstance(item, TextItem) and item.auto_width:
             editor.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
 
+        proxy = QGraphicsProxyWidget(item)
+        proxy.setWidget(editor)
+        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsFocusable, True)
+        self._proxy = proxy
+
+        outline = QGraphicsRectItem(item)
+        pen = QPen(current_theme().accent, 1, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        outline.setPen(pen)
+        outline.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+        outline.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self._outline = outline
+
         # Enable document undo for per-keystroke Ctrl+Z during editing
-        item.text_document.setUndoRedoEnabled(True)
-        item.text_document.clearUndoRedoStacks()
+        doc.setUndoRedoEnabled(True)
+        doc.clearUndoRedoStacks()
+        doc.contentsChanged.connect(self._on_document_changed)
 
-        # Connect contentsChanged for auto-size
-        item.text_document.contentsChanged.connect(self._on_document_changed)
-
-        # Style the editor
-        editor.setStyleSheet(
-            "_RichTextEditor {"
-            "  background: rgba(255, 255, 255, 200);"
-            f"  border: 1px solid {current_theme().accent.name()};"
-            "  padding: 0px;"
-            "}"
-        )
-
-        # Position and size the editor to match the item in viewport coordinates
         self._reposition_editor()
 
         # Select all text
@@ -656,36 +842,69 @@ class TextTool(BaseTool):
         editor.editing_finished.connect(self._finish_editing)
         editor.find_requested.connect(self._show_find)
         editor.replace_requested.connect(self._show_find_replace)
-        editor.show()
+        self._scene.setFocusItem(proxy)
+        proxy.setFocus()
         editor.setFocus()
 
     def _reposition_editor(self) -> None:
-        """Position the editor widget over the text item in viewport coordinates."""
-        if self._editor is None or self._editing_item is None:
+        """Lay the editor over the item's text frame, in the item's own coordinates."""
+        editor, proxy, item = self._editor, self._proxy, self._editing_item
+        if editor is None or proxy is None or item is None:
             return
-        view = self._view
-        if view is None:
+        frame = self._part_frame(item, self._editing_part)
+        if frame is None:
+            # The header strip no longer shows: type in the body instead.
+            self._finish_editing()
             return
-        item = self._editing_item
+        doc = self._part_document(item, self._editing_part)
+        doc.setTextWidth(max(1.0, frame.width))
+        doc_h = float(doc.size().height())
+        line_h = QFontMetricsF(doc.defaultFont()).height()
+        width = max(1, math.ceil(frame.width))
+        height = max(1, math.ceil(doc_h + line_h))
+        if editor.width() != width or editor.height() != height:
+            editor.resize(width, height)
+        # The editor relays its document out at its own whole-pixel width on a resize;
+        # the item's width is the one that counts, so the text wraps where it will be drawn.
+        doc.setTextWidth(max(1.0, frame.width))
+        vbar = editor.verticalScrollBar()
+        if vbar is not None:
+            vbar.setValue(0)
+        hbar = editor.horizontalScrollBar()
+        if hbar is not None:
+            hbar.setValue(0)
 
-        # Map item bounding rect to viewport coordinates
-        scene_rect = item.mapToScene(item.boundingRect())
-        view_polygon = view.mapFromScene(scene_rect)
-        view_rect = view_polygon.boundingRect()
+        transform = QTransform()
+        transform.translate(frame.origin.x(), frame.origin.y())
+        transform.scale(frame.scale, frame.scale)
+        if item.flip_horizontal or item.flip_vertical:
+            c = item.boundingRect().center()
+            flip = QTransform()
+            flip.translate(c.x(), c.y())
+            flip.scale(-1.0 if item.flip_horizontal else 1.0, -1.0 if item.flip_vertical else 1.0)
+            flip.translate(-c.x(), -c.y())
+            transform = transform * flip
+        proxy.setPos(0, 0)
+        proxy.setTransform(transform)
 
-        # Ensure minimum size for the editor
-        min_w = max(int(view_rect.width()), 120)
-        min_h = max(int(view_rect.height()) + 10, 40)
-
-        self._editor.setGeometry(
-            int(view_rect.x()),
-            int(view_rect.y()),
-            min_w,
-            min_h,
-        )
+        if self._outline is not None:
+            self._outline.setRect(QRectF(frame.area))
+            if item.flip_horizontal or item.flip_vertical:
+                c = item.boundingRect().center()
+                flip = QTransform()
+                flip.translate(c.x(), c.y())
+                flip.scale(
+                    -1.0 if item.flip_horizontal else 1.0, -1.0 if item.flip_vertical else 1.0
+                )
+                flip.translate(-c.x(), -c.y())
+                self._outline.setTransform(flip)
+            else:
+                self._outline.setTransform(QTransform())
+        if self._find_bar is not None and self._find_bar.isVisible():
+            self._position_find_bar()
 
     def _on_document_changed(self) -> None:
-        """Auto-resize the text item when the document content changes."""
+        """Typed text changes the item's size: resize it, then follow it with the editor."""
         item = self._editing_item
         if item is None:
             return
@@ -704,19 +923,24 @@ class TextTool(BaseTool):
             if changed:
                 item.prepareGeometryChange()
                 item.update()
-                self._reposition_editor()
+        else:
+            # A callout reflows by itself (Text & Callout PRD 4.7); its bounds may change.
+            item.prepareGeometryChange()
+        item.update()
+        self._reposition_editor()
 
     def _finish_editing(self) -> None:
-        """Commit the edited text and remove the editor overlay."""
+        """Commit the typed text and take the editor away."""
         if self._editor is None or self._editing_item is None:
             return
 
         item = self._editing_item
-        new_html = item.html()
+        part = self._editing_part
+        doc = self._part_document(item, part)
+        new_html = doc.toHtml()
 
-        # Disconnect contentsChanged before detaching editor
         try:
-            item.text_document.contentsChanged.disconnect(self._on_document_changed)
+            doc.contentsChanged.disconnect(self._on_document_changed)
         except (TypeError, RuntimeError):
             pass
 
@@ -728,48 +952,68 @@ class TextTool(BaseTool):
             self._find_bar.deleteLater()
             self._find_bar = None
 
-        # Detach editor from the item's document BEFORE destroying it
-        # to prevent Qt from deleting the item's document
-        self._editor.setDocument(QTextDocument())
-
-        # Disconnect and remove editor
+        editor = self._editor
+        proxy = self._proxy
+        outline = self._outline
+        self._editor = None
+        self._proxy = None
+        self._outline = None
         try:
-            self._editor.editing_finished.disconnect(self._finish_editing)
+            editor.editing_finished.disconnect(self._finish_editing)
         except (TypeError, RuntimeError):
             pass
-        self._editor.hide()
-        self._editor.setParent(None)
-        self._editor.deleteLater()
-        self._editor = None
+        # Detach the editor from the item's document BEFORE destroying it, so Qt does
+        # not delete the item's document with the editor.
+        editor.setDocument(QTextDocument(editor))
+        editor.stop_blinking()
+        if proxy is not None:
+            scene = proxy.scene()
+            if scene is not None and scene.focusItem() is proxy:
+                scene.setFocusItem(None)
+            # Qt keeps ownership: the proxy (and the editor inside it) is deleted by its
+            # own event loop turn, which also takes it out of the scene. Taking it out of
+            # the scene here would hand it to Python, which could delete it twice.
+            proxy.hide()
+            proxy.deleteLater()
+        else:
+            editor.deleteLater()
+        if outline is not None:
+            scene = outline.scene()
+            if scene is not None:
+                scene.removeItem(outline)
 
-        # Disable document undo and clear stacks
-        item.text_document.setUndoRedoEnabled(False)
-        item.text_document.clearUndoRedoStacks()
+        doc.setUndoRedoEnabled(False)
+        doc.clearUndoRedoStacks()
 
-        # Restore item visibility and editing state
-        item.setOpacity(1.0)
         item.is_editing = False
+        view = self._view
+        if view is not None:
+            view.setFocus()
 
         # Lock in the current dimensions — auto_width is only active during editing.
-        # Must call prepareGeometryChange() since we bypass the property setter.
         if isinstance(item, TextItem) and item.auto_width:
             item.prepareGeometryChange()
             item._auto_width = False
             item.update()
 
         if self._scene is not None:
-            # If text is empty, remove the item
-            if not item.plain_text().strip():
-                remove_cmd = RemoveItemCommand(self._scene, item)
-                self._scene.command_stack.push(remove_cmd)
+            if part == "header" and isinstance(item, CalloutItem):
+                if new_html != self._old_html:
+                    item.header_html = self._old_html
+                    self._scene.command_stack.push(
+                        ModifyPropertyCommand(item, "header_html", self._old_html, new_html)
+                    )
+            elif isinstance(item, TextItem) and not item.plain_text().strip():
+                # An empty text box is an abandoned creation; an empty callout is kept,
+                # because its tails and shape still annotate (Text PRD 2.4).
+                self._scene.command_stack.push(RemoveItemCommand(self._scene, item))
             elif new_html != self._old_html:
-                # Push undo command for the entire editing session
-                # First revert to old state, then let the command's redo() apply new state
+                # One command for the whole session: back to the old text, then redo()
                 item.set_html(self._old_html)
-                edit_cmd = TextEditCommand(item, self._old_html, new_html)
-                self._scene.command_stack.push(edit_cmd)
+                self._scene.command_stack.push(TextEditCommand(item, self._old_html, new_html))
 
         self._editing_item = None
+        self._editing_part = "body"
         self._old_html = ""
 
     def _show_find(self) -> None:
@@ -789,25 +1033,29 @@ class TextTool(BaseTool):
     def _ensure_find_bar(self) -> FindReplaceBar:
         """Create the find bar if it doesn't exist, attach to current document."""
         if self._find_bar is None:
-            viewport = self._editor.parent() if self._editor else None
-            self._find_bar = FindReplaceBar(viewport)  # type: ignore[arg-type]
+            viewport = self._view.viewport() if self._view is not None else None
+            self._find_bar = FindReplaceBar(viewport)
             self._find_bar.closed.connect(self._on_find_bar_closed)
             self._find_bar.replace_all_requested.connect(self._on_replace_all)
         if self._editing_item is not None:
-            self._find_bar.attach(self._editing_item.text_document)
-        # Position at the top of the editor
-        if self._editor is not None:
-            self._find_bar.setGeometry(
-                self._editor.x(),
-                self._editor.y() - 30,
-                self._editor.width(),
-                28,
-            )
+            self._find_bar.attach(self._part_document(self._editing_item, self._editing_part))
+        self._position_find_bar()
         return self._find_bar
+
+    def _position_find_bar(self) -> None:
+        """Just above the text being typed, in the viewport."""
+        bar, proxy, view = self._find_bar, self._proxy, self._view
+        if bar is None or proxy is None or view is None:
+            return
+        rect = view.mapFromScene(proxy.sceneBoundingRect()).boundingRect()
+        bar.setGeometry(rect.x(), max(0, rect.y() - 30), max(rect.width(), 240), 28)
 
     def _on_find_bar_closed(self) -> None:
         """Return focus to the editor when the find bar is closed."""
-        if self._editor is not None:
+        if self._editor is not None and self._proxy is not None:
+            proxy_scene = self._proxy.scene()
+            if proxy_scene is not None:
+                proxy_scene.setFocusItem(self._proxy)
             self._editor.setFocus()
 
     def _on_replace_all(self, old_html: str, new_html: str) -> None:

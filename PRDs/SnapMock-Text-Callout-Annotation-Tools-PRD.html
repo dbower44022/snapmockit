@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Text &amp; Callout Annotation Tools</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.10</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 2.3</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Text Box · Callout Bubble</dd>
-    <dt>Document version</dt><dd>1.10</dd>
-    <dt>Last Updated</dt>    <dd>09-16-26 00:54</dd>
+    <dt>Document version</dt><dd>2.3</dd>
+    <dt>Last Updated</dt>    <dd>12-11-26 19:59</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,34 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>2.3</td>
+        <td class="nowrap">12-11-26 19:59</td>
+        <td>Doug Bower</td>
+        <td>4.11.3 (new): a 3D edge for the body, Bevel or Fillet, with a size. 4.4, 4.12, 4.13.1, 5.2 and 8.3 updated. Built; Doug's check on the display is owed.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
+      <tr>
+        <td>2.2</td>
+        <td class="nowrap">12-11-26 18:30</td>
+        <td>Doug Bower</td>
+        <td>4.13 and 4.17: a single click on a callout shows its body handles (four corners) and its tail handles together; the tip swings the tail round the body's center. Tail hit test fixed. Built; Doug's check on the display is owed.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
+      <tr>
+        <td>2.1</td>
+        <td class="nowrap">12-11-26 16:33</td>
+        <td>Doug Bower</td>
+        <td>Callout 2.0 built as one build on the branch <code>callout-redesign</code>, not committed; Doug's check on the display is owed. Departures recorded in the change log: the item, not the editor, draws text while typing (2.4); resizing a body still scales its tips, as 1.10's code did (4.13); built-in presets are listed, not stored as files (4.14); the pill and cloud text areas corrected (4.6).</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
+      <tr>
+        <td>2.0</td>
+        <td class="nowrap">12-11-26 15:48</td>
+        <td>Doug Bower</td>
+        <td>Callout redesign, specified and not yet built. Section 4 rewritten: base points that move one at a time or together, several tails, anchored tips, line and bubble tail forms, tip markers, four new body shapes with settings, four text fit values, gradient fill, header strip, preset gallery, smart placement, Snagit support, and the delivery phases of 4.20. Section 2.4: typing happens in place, inside the item, for the text box and the callout. 5.2, 6.3, 8.3, 8.5, and 9 updated to match.</td>
+        <td><span class="status agreed">Approved 12-11-26</span></td>
+      </tr>
       <tr>
         <td>1.10</td>
         <td class="nowrap">09-16-26 00:54</td>
@@ -132,6 +160,36 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-11-26 19:59</td>
+        <td>4.4, 4.11.3, 4.12, 4.13.1, 5.2, 8.3</td>
+        <td>Decision / Built</td>
+        <td>Doug, 12-11-26: "can we add one more effect that makes the bodies seem 3d?", then, shown a bevel, an extruded slab and a glossy shine: "could we do a bevel or fillet?" Built as one setting with three values, Flat, Bevel and Fillet, plus a size, lit from the top left (4.11.3). Decided in building: off by default; one size setting; bubble and line tails stay flat; on the toolbar, in the Property Panel's Fill rows and in presets; not written to .snagx. Tests in <code>tests/test_callout_model.py</code>.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-11-26 18:53</td>
+        <td>4.8.2, 4.15</td>
+        <td>Fixed</td>
+        <td>Doug, 12-11-26: "When there are two tails, the body outline of one tail covers the tail to body solid of the other tail. So there are two lines separating each tail from the body. There should be openings in the line from the tail to the text body." Cause: a wedge whose base lay exactly on a straight side shared that edge with the body, and the union kept it as a line across the tail's mouth (it showed with one tail too). The wedge's base now reaches a few pixels inside the body, so the body and every tail join into one outline with an opening at each mouth, as 4.8.2 and 4.15 require. Test in <code>tests/test_callout_model.py</code>.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-11-26 18:30</td>
+        <td>4.13, 4.17, 8.3</td>
+        <td>Decision / Fixed</td>
+        <td>Doug, 12-11-26, after testing 2.1 on the display: "there are no callout tails, it still resizes as a single object." <strong>Fixed:</strong> the tail's hit area added the wedge's widened outline on top of the wedge, and the odd-even fill rule cancelled the overlap, so a double-click on a long, thin tail missed it and only the whole-item resize box appeared; the parts are now joined with a union (test in <code>tests/test_callout_model.py</code>). <strong>Decision:</strong> "When a user selects a callout with a single click, the system should show two sets of selection handles: one for the tail, and a second for the body. The tail will contain four handles. One at the tip, one at each intersection with the body, and one between the two body handles. The body will contain four handles in a rectangular outline of the body. As any of the four are moved, the body will resize to fit in the bounding rectangle. The tail will be pinned to the center of the body, so dragging the tip will pivot the tail around the center of the body with the two handles defining where the tail intersects the body." Built as 4.13 now states. Read as decided here: dragging the tip turns automatic placement back on and keeps the tail's width, so a tail placed by hand swings back onto the line through the body's center; Escape deselects a callout; the eight-handle transform box, and with it the rotation handle, no longer shows for a single callout (rotation stays in the Property Panel). Tests in <code>tests/test_callout_point_edit.py</code>.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-11-26 16:33</td>
+        <td>2.4, 4, 6.3, 8.3, 8.5, 9</td>
+        <td>Built</td>
+        <td>Callout 2.0 built, on the branch <code>callout-redesign</code> in <code>~/work/callout-redesign</code>, not committed. Suite: 2295 passed, 8 failed; the 8 also fail on <code>main</code> (window, tray, X11 and crosshair tests that depend on the desktop), so nothing regressed. 101 new tests in <code>tests/test_callout_model.py</code>, <code>test_callout_point_edit.py</code>, <code>test_callout_panel.py</code>, <code>test_callout_tool_v2.py</code>, <code>test_inplace_editing.py</code> and <code>test_io/test_callout_snagit.py</code>. <strong>Departures.</strong> (1) <strong>2.4</strong>: the in-place editor is a text editor inside the canvas, a child of the item, that draws only the cursor and the selection; the item keeps drawing its own text. Typing still shows the finished look: renders while typing match finished renders pixel for pixel at 50, 100 and 200 percent zoom and on a rotated callout. When the editor drew the text instead, about 2 percent of pixels differed through anti-aliasing. Header edits are undone through a property command on <code>header_html</code>. (2) <strong>4.13</strong>: a handle resize of the body still scales unanchored tips and bend points with it, as the 1.10 code did, rather than leaving tips fixed; anchored tips stay on their targets. (3) <strong>4.14</strong>: the six built-in presets are listed by the preset store and written as files only when edited; deleting a built-in does nothing and renaming one makes a copy. (4) <strong>4.12</strong>: Text Color from the bar recolors the whole text, so an undo restores one color. (5) <strong>4.10</strong>: an unfilled shape is an anchor target only where its stroke is, because the hit test uses its shape. (6) <strong>4.6</strong>: the pill's and cloud's text areas were outside the outline at some proportions; both are corrected, and a test now checks every shape at four proportions and every allowed setting. (7) <strong>4.18</strong>: checked against the 34 sample callouts. Performance: rebuilding a callout's geometry takes about 1 to 3 ms, and 6 ms for a cloud, so drags stay within a 60 FPS frame. Not checked yet: input-method entry and focus inside the in-place editor on the display.</td>
+      </tr>
+      <tr>
+        <td class="nowrap">12-11-26 15:48</td>
+        <td>2.4, 4, 5.2, 6.3, 8.3, 8.5, 9</td>
+        <td>Specified</td>
+        <td>Callout redesign (Doug, 12-11-26: "I want everything", plus typing inside the body shape and tail base points that move one at a time, or together by a center handle). Decision 12-11-26: text in round and jagged bodies wraps in the largest rectangle inside the shape, not to the curve (4.7.2). Routine choices made in ARCHITECTURE mode and reported to Doug: base points stored as outline positions (4.2); tail width derived from them; per-tail style and form; anchors stored as target <code>item_id</code> and a point in the target's coordinates, computed when drawn (4.10); one <code>text_fit</code> setting (4.7.3); presets built on the existing tool presets (4.14); the text box shares the in-place editor (2.4). Corrections to 1.10 found on the way: 4.1's item class and shortcut (C, as shipped); 5.2 now lists the keys the code writes; point editing for the callout (1.10 4.7) and the Property Panel's shape and tail rows were never built, so a tail could not be reshaped after creation; text in ellipse, cloud, and starburst bodies used the full bounding rectangle. The 1.10 tail edge choice (Top, Right, Bottom, Left) is replaced by automatic placement and dragging (4.8.3). No code yet.</td>
+      </tr>
       <tr>
         <td class="nowrap">09-16-26 00:54</td>
         <td>2.4, 3.5, 4.6</td>
@@ -354,15 +412,25 @@
     <li><a href="#s4">Callout Bubble Tool</a>
       <ol>
         <li><a href="#s4-1">Tool Overview</a></li>
-        <li><a href="#s4-2">Creation Workflow</a></li>
-        <li><a href="#s4-3">Tool-Specific Properties</a></li>
-        <li><a href="#s4-4">Bubble Shapes</a></li>
-        <li><a href="#s4-5">Tail Geometry</a></li>
-        <li><a href="#s4-6">Tool Options Bar</a></li>
-        <li><a href="#s4-7">Post-Creation Editing</a></li>
-        <li><a href="#s4-8">Rendering</a></li>
-        <li><a href="#s4-9">Hit Testing</a></li>
-        <li><a href="#s4-10">Status Bar Hints</a></li>
+        <li><a href="#s4-2">Terms</a></li>
+        <li><a href="#s4-3">Creation Workflow</a></li>
+        <li><a href="#s4-4">Callout Properties</a></li>
+        <li><a href="#s4-5">Tail Properties</a></li>
+        <li><a href="#s4-6">Body Shapes</a></li>
+        <li><a href="#s4-7">Text Area, Typing, and Fit</a></li>
+        <li><a href="#s4-8">Tails</a></li>
+        <li><a href="#s4-9">Tip Markers</a></li>
+        <li><a href="#s4-10">Anchored Tips</a></li>
+        <li><a href="#s4-11">Fill and Header</a></li>
+        <li><a href="#s4-12">Tool Options Bar</a></li>
+        <li><a href="#s4-13">Post-Creation Editing</a></li>
+        <li><a href="#s4-14">Style Presets</a></li>
+        <li><a href="#s4-15">Rendering</a></li>
+        <li><a href="#s4-16">Hit Testing</a></li>
+        <li><a href="#s4-17">Status Bar Hints</a></li>
+        <li><a href="#s4-18">Snagit File Support</a></li>
+        <li><a href="#s4-19">Project File Compatibility</a></li>
+        <li><a href="#s4-20">Delivery Phases</a></li>
       </ol>
     </li>
     <li><a href="#s5">Data Models</a>
@@ -375,7 +443,7 @@
       <ol>
         <li><a href="#s6-1">TextEditCommand</a></li>
         <li><a href="#s6-2">TextFormatCommand</a></li>
-        <li><a href="#s6-3">MoveTailCommand (Callout-specific)</a></li>
+        <li><a href="#s6-3">MoveTailCommand and SetTailsCommand (Callout-specific)</a></li>
       </ol>
     </li>
     <li><a href="#s7">Serialization</a>
@@ -558,10 +626,31 @@ text rendering may be disabled to show exact pixel boundaries.</p>
   edit mode for that item.</li>
   <li>When the Text tool is active and the user clicks on empty canvas, a new TextItem is
   created and immediately enters edit mode.</li>
-  <li>On entering edit mode: the item's appearance changes to show an editing state: the
-  border becomes a solid accent-color line (2px), the background becomes slightly
-  lighter/different to indicate editability, and a text cursor (blinking I-beam) appears
-  at the click position within the text.</li>
+  <li>On entering edit mode, a blinking text cursor appears at the click position within the
+  text.</li>
+</ul>
+
+<p><strong>Typing in place (2.0):</strong></p>
+
+<ul>
+  <li>Text is typed inside the item itself. The item stays fully drawn while you type:
+  fill, border, shadow, and, on a callout, the body, tails, header strip and tip markers.
+  Only the text being typed is drawn by the editor rather than by the item.</li>
+  <li>The editor lays out text in the item's text area (Section 3 for the text box, 4.7
+  for the callout), at that area's width, with the item's padding, vertical alignment,
+  and, for a callout in Scale text to fit, its scale. Text therefore wraps and sits
+  exactly where it will be drawn after typing ends.</li>
+  <li>The editor is part of the canvas, not a window laid over it. It zooms, rotates and
+  flips with the item, so what you see while typing is right at any zoom level and any
+  rotation.</li>
+  <li>The only editing marks are the cursor, the selection highlight, and a 1 px dashed
+  outline in the accent color around the text area. No background is laid over the
+  item.</li>
+  <li>The text box with Auto Width does not wrap while typing, as before.</li>
+  <li>This replaces the editor of 1.10, which hid the item and laid a separate
+  semi-transparent white box over its whole bounding rectangle, tail included. That box
+  ignored the item's padding, wrapped at a different width, and did not follow zoom
+  changes after it opened or rotation.</li>
 </ul>
 
 <p><strong>Editing State:</strong></p>
@@ -587,10 +676,10 @@ text rendering may be disabled to show exact pixel boundaries.</p>
   <li>Click outside the text item (on canvas or another item).</li>
   <li>Press Escape.</li>
   <li>Switch to a different tool.</li>
-  <li>On exit: finalize any pending TextEditCommand, restore the item's normal appearance
-  (remove the editing border), deselect the text cursor. If the text content is completely
-  empty (no characters), remove the item entirely (treat as an abandoned creation) and
-  push a RemoveItemCommand.</li>
+  <li>On exit: finalize any pending TextEditCommand, remove the editing marks, deselect the
+  text cursor. If a text box's content is completely empty (no characters), remove the
+  item entirely (treat as an abandoned creation) and push a RemoveItemCommand. A callout
+  with empty text is kept, because its tails and shape still annotate.</li>
 </ul>
 
 <h3 id="s2-5">Text Selection &amp; Cursor</h3>
@@ -1029,6 +1118,17 @@ enter edit mode. All rich text editing capabilities apply.</p>
 
 <h2 id="s4">Callout Bubble Tool</h2>
 
+<div class="note">
+  <span class="note-label">Version 2.0 — callout redesign</span>
+  <p>Version 2.0 rewrites this section. It makes the callout do everything section 4 of 1.10
+  promised, and adds: tails you reshape one base point at a time, several tails on one
+  callout, tails anchored to other objects, three tail forms, tip markers, four new body
+  shapes, four ways to fit text, gradient fills, a header strip, a preset gallery, smart
+  placement, and fuller Snagit file support. You type inside the body itself and see the
+  finished look as you type (Section 2.4). Doug approved the scope on 12-11-26, along with
+  text wrapping in the largest rectangle inside the body (4.7). Section 4.20 sets the build order.</p>
+</div>
+
 <h3 id="s4-1">Tool Overview</h3>
 
 <table>
@@ -1039,48 +1139,79 @@ enter edit mode. All rich text editing capabilities apply.</p>
   <tbody>
     <tr><th>Tool ID</th><td>callout</td></tr>
     <tr><th>Display Name</th><td>Callout Bubble</td></tr>
-    <tr><th>Keyboard Shortcut</th><td>B</td></tr>
+    <tr><th>Keyboard Shortcut</th><td>C (the shipped shortcut, General UI PRD 3.7; 1.10 said B)</td></tr>
     <tr><th>Default Cursor</th><td>Crosshair</td></tr>
     <tr><th>Category</th><td>Annotation</td></tr>
-    <tr><th>Item Class</th><td>CalloutItem (extends VectorItem)</td></tr>
+    <tr><th>Item Class</th><td>CalloutItem, beside VectorItem rather than under it (ShadowMixin, RichTextMixin, SnapGraphicsItem; Vector Item Properties decision 1, option B)</td></tr>
   </tbody>
 </table>
 
-<p>The Callout Bubble tool creates speech-bubble-style annotations with a text body (the
-bubble) and a tail (pointer) that extends from the bubble to a target point. Callouts
-are used to annotate specific UI elements in screenshots with explanatory text.</p>
+<p>The Callout Bubble tool creates an annotation made of a body that holds text and any
+number of tails that point from the body to places on the screenshot. Callouts explain
+specific parts of a screenshot.</p>
 
-<h3 id="s4-2">Creation Workflow</h3>
+<h3 id="s4-2">Terms</h3>
 
-<p><strong>Two-Step Creation:</strong></p>
-
-<ol>
-  <li>Mouse press: defines the tail tip position (the point being annotated, e.g., a button on
-  the screenshot).</li>
-  <li>Mouse drag: moves the cursor away from the tail tip to define the bubble position and
-  size. The bubble body expands from the point opposite the tail tip. The tail stretches
-  from the bubble to the original press position.</li>
-  <li>Mouse release: finalizes the callout. The bubble is created with default dimensions
-  (minimum 100x60px) at the release position. The tail connects from the nearest bubble
-  edge to the tail tip (press position).</li>
-  <li>Immediately enters inline text editing mode so the user can type the annotation.</li>
-  <li>Shift during drag: constrains the tail angle to 15-degree increments.</li>
-  <li>If the drag distance is less than 20px: create a default-sized callout (200x80px bubble)
-  with the tail tip at the press point and the bubble positioned 80px above and to the
-  right.</li>
-  <li>Escape during drag: cancel creation.</li>
-</ol>
-
-<p><strong>Alternative Quick Creation:</strong></p>
+<p>Each term has one meaning in this section.</p>
 
 <ul>
-  <li>Single click (no drag) on canvas: creates a default callout at the click position. The
-  bubble is 200x80px, positioned 80px above-right of the click point. The tail tip is at
-  the click point.</li>
-  <li>Immediately enters text editing mode.</li>
+  <li><strong>Body</strong>: the closed shape that holds the text. Property and file keys
+  keep the earlier name <em>bubble</em> (<code>bubble_shape</code>), so files stay
+  readable.</li>
+  <li><strong>Outline</strong>: the edge of the body, as one closed path.</li>
+  <li><strong>Outline position</strong>: a number from 0.0 to 1.0 that names a point on the
+  outline by arc length. Position 0.0 is where the outline crosses the vertical center
+  line of the body's bounding rectangle at the top. Positions rise clockwise, and 1.0
+  returns to the start. Because the number is a fraction of the outline's length, a point
+  keeps its place on the outline when the body is resized or changes shape.</li>
+  <li><strong>Tail</strong>: one pointer from the body to a target. A callout has zero or more
+  tails.</li>
+  <li><strong>Tip</strong>: the end of a tail, at the target.</li>
+  <li><strong>Base points</strong>: the two points where a tail joins the outline, called
+  the start base point and the end base point. Each is an outline position. The tail
+  joins the body along the outline clockwise from the start base point to the end base
+  point.</li>
+  <li><strong>Tail width</strong>: the distance along the outline between the two base
+  points. It is not stored. It follows from the base points.</li>
+  <li><strong>Base center</strong>: the point on the outline halfway, by arc length, between
+  the two base points.</li>
+  <li><strong>Anchor</strong>: a link from a tip to another object on the canvas, so the tip
+  moves when that object moves.</li>
+  <li><strong>Text area</strong>: the rectangle inside the body where text is laid out,
+  before padding (4.7).</li>
 </ul>
 
-<h3 id="s4-3">Tool-Specific Properties</h3>
+<h3 id="s4-3">Creation Workflow</h3>
+
+<p><strong>Press, drag, release:</strong></p>
+
+<ol>
+  <li>Mouse press sets the tip of the first tail, at the point being annotated. If
+  <em>Attach tips to objects</em> is on (4.12) and an anchor target lies under the press
+  (4.10), the tip is anchored to it, and the target shows the anchor highlight.</li>
+  <li>Dragging places the body. The body grows from the cursor, on the side away from the
+  tip. The tail stretches from the body to the tip as the cursor moves.</li>
+  <li>Release creates the callout. The body is at least 100 × 60 px. The tail's base
+  points are placed automatically (4.8.3).</li>
+  <li>Typing starts at once, inside the body (Section 2.4).</li>
+  <li>Shift while dragging limits the tail's angle to 15-degree steps.</li>
+  <li>A drag shorter than 20 px makes a default callout instead (below).</li>
+  <li>Escape while dragging cancels creation.</li>
+</ol>
+
+<p><strong>Single click:</strong> creates a default callout. The body is 200 × 80 px. The tip
+is at the click point. The body sits 80 px above and to the right of the tip. If that
+would put any part of the body outside the canvas, the tool tries above-left, then
+below-right, then below-left. It uses the first placement that fits. If none fits, it
+uses above-right. Typing starts at once.</p>
+
+<p><strong>Tail-less callout:</strong> a callout with zero tails is a plain styled text label.
+Remove the last tail to get one (4.8.6).</p>
+
+<h3 id="s4-4">Callout Properties</h3>
+
+<p>These properties belong to the callout as a whole. Section 4.5 lists the properties of
+each tail.</p>
 
 <table>
   <colgroup><col class="w-medium"><col class="w-short"><col class="w-short"><col></colgroup>
@@ -1088,213 +1219,425 @@ are used to annotate specific UI elements in screenshots with explanatory text.<
     <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
   </thead>
   <tbody>
-    <tr><th><code>text_document</code></th><td>QTextDocument</td><td>(empty)</td><td>Rich text content. Same engine as TextItem.</td></tr>
-    <tr><th><code>bubble_shape</code></th><td>enum</td><td>RoundedRect</td><td>Shape of the bubble body. See Section 4.4.</td></tr>
-    <tr><th><code>bubble_rect</code></th><td>QRectF</td><td>(set by drawing)</td><td>Bounding rectangle of the bubble body.</td></tr>
-    <tr><th><code>bubble_radius</code></th><td>float</td><td>12.0</td><td>Corner radius for RoundedRect and Cloud bubble shapes.</td></tr>
-    <tr><th><code>tail_tip</code></th><td>QPointF</td><td>(set by drawing)</td><td>The point where the tail ends (the annotation target). In scene coordinates.</td></tr>
-    <tr><th><code>tail_style</code></th><td>enum</td><td>Straight</td><td>Tail path type: Straight, Curved, Elbow (right-angle).</td></tr>
-    <tr><th><code>tail_width</code></th><td>float</td><td>20.0</td><td>Width of the tail at the base (where it meets the bubble). Range: 4 to 100px.</td></tr>
-    <tr><th><code>tail_base_position</code></th><td>float</td><td>0.5</td><td>Position of the tail base along the bubble edge (0.0 = start of edge, 1.0 = end). Auto-calculated but user-adjustable.</td></tr>
-    <tr><th><code>tail_base_edge</code></th><td>enum</td><td>Auto</td><td>Which edge of the bubble the tail originates from: Auto, Top, Right, Bottom, Left. Auto selects the edge closest to the tail tip.</td></tr>
-    <tr><th><code>background_color</code></th><td>QColor</td><td>#FFFFCC (light yellow)</td><td>Bubble fill color.</td></tr>
-    <tr><th><code>background_enabled</code></th><td>bool</td><td>True</td><td>Callout bubbles have visible backgrounds by default.</td></tr>
-    <tr><th><code>border_color</code></th><td>QColor</td><td>#333333</td><td>Bubble border color.</td></tr>
-    <tr><th><code>border_width</code></th><td>float</td><td>2.0</td><td>Bubble border width.</td></tr>
-    <tr><th><code>padding_top</code></th><td>float</td><td>10.0</td><td>Internal padding.</td></tr>
-    <tr><th><code>padding_right</code></th><td>float</td><td>12.0</td><td>Internal padding.</td></tr>
-    <tr><th><code>padding_bottom</code></th><td>float</td><td>10.0</td><td>Internal padding.</td></tr>
-    <tr><th><code>padding_left</code></th><td>float</td><td>12.0</td><td>Internal padding.</td></tr>
-    <tr><th><code>auto_height</code></th><td>bool</td><td>True</td><td>Auto-grow height to fit text content.</td></tr>
-    <tr><th><code>vertical_align</code></th><td>enum</td><td>Top</td><td>Vertical alignment of text within the bubble.</td></tr>
+    <tr><th><code>text_document</code></th><td>QTextDocument</td><td>(empty)</td><td>Body text. Same rich text engine as TextItem.</td></tr>
+    <tr><th><code>rect</code></th><td>QRectF</td><td>(set by drawing)</td><td>Bounding rectangle of the body, in item coordinates.</td></tr>
+    <tr><th><code>bubble_shape</code></th><td>enum</td><td>rounded_rect</td><td>Body shape (4.6).</td></tr>
+    <tr><th>Shape parameters</th><td>float / int</td><td>per shape</td><td>The current shape's settings (4.6): <code>border_radius</code>, <code>starburst_points</code>, <code>starburst_depth</code>, <code>cloud_lobes</code>, <code>banner_notch</code>, <code>tag_point</code>, <code>hexagon_slant</code>, <code>cut_corner</code>. Every value is kept when the shape changes, so switching back restores it.</td></tr>
+    <tr><th><code>tails</code></th><td>list of tail</td><td>one tail</td><td>The tails, in drawing order (4.5).</td></tr>
+    <tr><th><code>fill_type</code></th><td>enum</td><td>solid</td><td>solid, linear, or radial (4.11).</td></tr>
+    <tr><th><code>bg_color</code></th><td>QColor</td><td>#FFFFCC</td><td>Fill color, and the first gradient color.</td></tr>
+    <tr><th><code>bg_color_2</code></th><td>QColor</td><td>#FFE680</td><td>Second gradient color.</td></tr>
+    <tr><th><code>gradient_angle</code></th><td>float</td><td>90.0</td><td>Linear gradient direction in degrees. 90 runs top to bottom.</td></tr>
+    <tr><th><code>fill_opacity</code></th><td>float</td><td>1.0</td><td>Fill opacity, 0.0 to 1.0 (General UI PRD 8.3).</td></tr>
+    <tr><th><code>border_color</code></th><td>QColor</td><td>#333333</td><td>Outline color. Also the color of line tails, bubble-chain outlines and tip markers.</td></tr>
+    <tr><th><code>border_width</code></th><td>float</td><td>2.0</td><td>Outline width.</td></tr>
+    <tr><th><code>border_style</code></th><td>enum</td><td>solid</td><td>solid, dashed, dotted, dashdot, dashdotdot.</td></tr>
+    <tr><th><code>stroke_opacity</code></th><td>float</td><td>1.0</td><td>Outline opacity, 0.0 to 1.0.</td></tr>
+    <tr><th><code>padding_top</code>, <code>padding_right</code>, <code>padding_bottom</code>, <code>padding_left</code></th><td>float</td><td>10, 12, 10, 12</td><td>Space between the text area's edges and the text (4.7).</td></tr>
+    <tr><th><code>text_fit</code></th><td>enum</td><td>grow_height</td><td>How text and body fit each other (4.7.3). Replaces <code>auto_height</code>.</td></tr>
+    <tr><th><code>max_text_width</code></th><td>float</td><td>300.0</td><td>Widest the text may run in the shrink_to_text fit. A drag-created callout takes its drawn text width.</td></tr>
+    <tr><th><code>vertical_align</code></th><td>enum</td><td>top</td><td>top, center, bottom: where the text sits in a text area taller than the text.</td></tr>
+    <tr><th><code>edge_effect</code></th><td>enum</td><td>none</td><td>The 3D edge: none, bevel or fillet (4.11.3).</td></tr>
+    <tr><th><code>edge_size</code></th><td>float</td><td>6.0</td><td>How far the 3D edge reaches in from the outline, 2 to 20 px.</td></tr>
+    <tr><th><code>header_enabled</code></th><td>bool</td><td>False</td><td>Shows the header strip (4.11.2).</td></tr>
+    <tr><th><code>header_document</code></th><td>QTextDocument</td><td>"Title", bold</td><td>Header text.</td></tr>
+    <tr><th><code>header_color</code></th><td>QColor</td><td>#333333</td><td>Header strip fill. New header text is white.</td></tr>
+    <tr><th>Shadow</th><td>—</td><td>off</td><td>The shadow of the Basic Shape PRD, under the whole callout (4.15).</td></tr>
   </tbody>
 </table>
 
-<h3 id="s4-4">Bubble Shapes</h3>
+<h3 id="s4-5">Tail Properties</h3>
 
-<p>The callout bubble body can take one of several shapes:</p>
+<p>Each tail in <code>tails</code> carries its own copy of these properties.</p>
+
+<table>
+  <colgroup><col class="w-medium"><col class="w-short"><col class="w-short"><col></colgroup>
+  <thead>
+    <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr><th><code>tip</code></th><td>QPointF</td><td>(set by drawing)</td><td>Tip position in item coordinates. An anchored tip ignores this value and uses its anchor; the stored value is the last position, used when the anchor target is gone (4.10).</td></tr>
+    <tr><th><code>base_start</code></th><td>float</td><td>auto</td><td>Outline position of the start base point.</td></tr>
+    <tr><th><code>base_end</code></th><td>float</td><td>auto</td><td>Outline position of the end base point.</td></tr>
+    <tr><th><code>auto_place</code></th><td>bool</td><td>True</td><td>When on, the base points follow the tip (4.8.3). Dragging a base point or the base center turns it off.</td></tr>
+    <tr><th><code>style</code></th><td>enum</td><td>straight</td><td>Tail path: straight, curved, or elbow (4.8.4).</td></tr>
+    <tr><th><code>form</code></th><td>enum</td><td>wedge</td><td>How the path is drawn: wedge, line, or bubbles (4.8.4). A new tail on a cloud body takes bubbles.</td></tr>
+    <tr><th><code>control_point</code></th><td>QPointF or null</td><td>null</td><td>The curve control for curved, or the bend for elbow. Null means calculated.</td></tr>
+    <tr><th><code>line_width</code></th><td>float</td><td>2.0</td><td>Stroke width of the line form.</td></tr>
+    <tr><th><code>bubble_count</code></th><td>int</td><td>4</td><td>Circles in the bubbles form, 3 to 6.</td></tr>
+    <tr><th><code>tip_marker</code></th><td>enum</td><td>none</td><td>none, dot, arrowhead, or circle (4.9).</td></tr>
+    <tr><th><code>tip_marker_size</code></th><td>float</td><td>8.0</td><td>Marker size in px, 4 to 40.</td></tr>
+    <tr><th><code>anchor</code></th><td>record or null</td><td>null</td><td>Target object's <code>item_id</code> and the anchored point in that object's coordinates (4.10).</td></tr>
+  </tbody>
+</table>
+
+<h3 id="s4-6">Body Shapes</h3>
+
+<p>Changing the shape keeps the text, the size, and every tail. Base points keep their
+outline positions, so each tail stays in the same place, as a fraction of the way
+around the new outline. Every shape has an outline, a text area, and the settings
+shown below. The Property Panel shows only the current shape's settings.</p>
+
+<table>
+  <colgroup><col class="w-medium"><col class="w-short"><col><col class="w-medium"></colgroup>
+  <thead>
+    <tr><th>Shape</th><th>ID</th><th>Outline and settings</th><th>Text area (w × h is the body)</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>Rounded Rectangle</th><td><code>rounded_rect</code></td><td>Rectangle with rounded corners. <code>border_radius</code>, 0 to half the shorter side, default 12. The default shape.</td><td>w × h</td></tr>
+    <tr><th>Rectangle</th><td><code>rect</code></td><td>Square corners. No settings.</td><td>w × h</td></tr>
+    <tr><th>Pill</th><td><code>pill</code></td><td>Left and right ends are half circles. No settings.</td><td>(w − 0.293h) × 0.707h, centered</td></tr>
+    <tr><th>Ellipse</th><td><code>ellipse</code></td><td>Oval. No settings.</td><td>0.707w × 0.707h, centered</td></tr>
+    <tr><th>Cloud</th><td><code>cloud</code></td><td>Overlapping lobes round an inner ellipse. <code>cloud_lobes</code>, 8 to 20, default 12. Lobe radius 0.18 × the shorter side.</td><td>0.707 × (w − 2·lobe) by 0.707 × (h − 2·lobe), centered: inside the inner ellipse at every lobe count</td></tr>
+    <tr><th>Starburst</th><td><code>starburst</code></td><td>Jagged star. <code>starburst_points</code>, 8 to 24, default 12. <code>starburst_depth</code> (inner radius as a share of the outer), 0.5 to 0.9, default 0.7.</td><td>0.707·depth·w × 0.707·depth·h, centered</td></tr>
+    <tr><th>Banner</th><td><code>banner</code></td><td><strong>New.</strong> Rectangle with a V-shaped notch cut into each end, like a ribbon. <code>banner_notch</code>, the notch depth as a share of width, 0.05 to 0.25, default 0.12.</td><td>(w − 2·notch) × h</td></tr>
+    <tr><th>Tag</th><td><code>tag</code></td><td><strong>New.</strong> Rectangle with a pointed left end, like a price tag. <code>tag_point</code>, the point's length as a share of height, 0.2 to 1.0, default 0.5.</td><td>(w − point) × h, right-aligned</td></tr>
+    <tr><th>Hexagon</th><td><code>hexagon</code></td><td><strong>New.</strong> Flat top and bottom, pointed left and right ends. <code>hexagon_slant</code>, the point's length as a share of width, 0.05 to 0.3, default 0.15.</td><td>(w − 2·slant) × h</td></tr>
+    <tr><th>Cut-Corner Rectangle</th><td><code>cut_corner</code></td><td><strong>New.</strong> Rectangle with its four corners cut off at 45 degrees. <code>cut_corner</code>, the cut length in px, 0 to a quarter of the shorter side, default 12.</td><td>(w − cut) × (h − cut), centered</td></tr>
+  </tbody>
+</table>
+
+<p>Every text area except the rounded rectangle's stays inside its outline at every allowed
+setting; a test checks each shape at four proportions. The rounded rectangle's text area is
+its full rectangle, and the padding keeps text off the corners. The Tool Options Bar's
+shape dropdown shows an icon for every shape.</p>
+
+<h3 id="s4-7">Text Area, Typing, and Fit</h3>
+
+<p><strong>4.7.1 Text area.</strong> Text is laid out in the shape's text area (4.6), less
+the four paddings, and below the header strip when the strip shows. Text wraps at the
+text area's width. Section 2.4's in-place typing uses this same layout, so typed text
+wraps exactly as it will be drawn.</p>
+
+<p><strong>4.7.2 Wrapping in round and jagged shapes.</strong> Text wraps in the text area's
+rectangle, not line by line to the curve of the outline. Decided 12-11-26: following the
+curve would need custom line layout and a custom editor, because Qt's editor cannot
+wrap to a changing width. Text that follows the curve is a candidate for a later
+version (Section 9).</p>
+
+<p><strong>4.7.3 Text fit.</strong> <code>text_fit</code> takes one of four values:</p>
+
+<table>
+  <colgroup><col class="w-medium"><col></colgroup>
+  <thead>
+    <tr><th>Value</th><th>Behavior</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>Fixed (<code>fixed</code>)</th><td>The body keeps its size. Text that does not fit runs past the bottom of the text area and is never clipped. The Property Panel says "Text runs past the body" while it does.</td></tr>
+    <tr><th>Grow taller (<code>grow_height</code>)</th><td>Default, and the behavior before 2.0. The width stays. The body grows taller to fit the text, and never shrinks below the drawn height.</td></tr>
+    <tr><th>Shrink to text (<code>shrink_to_text</code>)</th><td>The body's width and height follow the text. Each line runs up to <code>max_text_width</code> before it wraps. The body is sized so its text area, plus padding, just holds the text: for an ellipse, the body is the text block's size divided by 0.707. The body grows from the side away from the tails.</td></tr>
+    <tr><th>Scale text to fit (<code>scale_text</code>)</th><td>The body keeps its size. If the text is taller than the text area, the text is drawn smaller until it fits, down to 25 percent. Below that, it runs past the body as in Fixed. The text is never drawn larger than its set size. The stored font sizes do not change; only the drawing scales. Typing shows the scaled text.</td></tr>
+  </tbody>
+</table>
+
+<p>Files from before 2.0: <code>auto_height</code> true reads as grow_height, and false
+reads as fixed.</p>
+
+<h3 id="s4-8">Tails</h3>
+
+<p><strong>4.8.1 Parts of a tail.</strong> A tail has a tip, two base points, a base center,
+and, for curved and elbow tails, one control point. Section 4.13 gives each part a
+handle.</p>
+
+<p><strong>4.8.2 Base points.</strong></p>
+
+<ul>
+  <li>Each base point moves on its own. Dragging one base point away from the other widens
+  the tail. Dragging it toward the other narrows the tail. The other base point stays
+  put.</li>
+  <li>Dragging the base center moves both base points together along the outline. The
+  distance between them does not change.</li>
+  <li>A base point follows the outline, including round corners, so a tail can join the
+  body across a corner.</li>
+  <li>The two base points keep their order. They stay at least 4 px apart, measured along
+  the outline. The tail width is at most half the outline's length.</li>
+  <li>The tail joins the body along the outline from the start base point clockwise to the
+  end base point. The tail is the polygon from the start base point to the tip to the end
+  base point, closed by a straight line between the base points. That polygon is united
+  with the body, so the join is seamless. On shapes with notches (banner, starburst,
+  cloud), a wide tail may fill a notch it spans. That is intended.</li>
+</ul>
+
+<p><strong>4.8.3 Automatic placement.</strong> A tail with <code>auto_place</code> on keeps
+its base center at the outline point nearest the line from the body's center to the tip.
+It keeps its tail width, which is 20 px for a new tail. When the body or the tip moves,
+the base points move with it, so the tail always leaves from the side facing its target.
+Dragging a base point or the base center turns <code>auto_place</code> off for that tail.
+The Property Panel's <em>Reset tail placement</em> button turns it on again. The tail edge
+choices of 1.10 (Auto, Top, Right, Bottom, Left) are replaced by this behavior and by
+dragging.</p>
+
+<p><strong>4.8.4 Style and form.</strong> Style is the path from base to tip. Form is how
+that path is drawn. Any style goes with any form.</p>
+
+<table>
+  <colgroup><col class="w-medium"><col></colgroup>
+  <thead>
+    <tr><th>Style</th><th>Path</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>Straight</th><td>Straight from the base to the tip.</td></tr>
+    <tr><th>Curved</th><td>A curve through one control point. Calculated when the control point is null, as in 1.10 section 4.5.3.</td></tr>
+    <tr><th>Elbow</th><td>Two straight segments meeting at the bend. When calculated, the first segment leaves at right angles to the outline at the base center. A wedge elbow narrows evenly from the base to the tip across both segments.</td></tr>
+  </tbody>
+</table>
+
+<table>
+  <colgroup><col class="w-medium"><col></colgroup>
+  <thead>
+    <tr><th>Form</th><th>Drawing</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>Wedge</th><td>A filled shape that narrows from the tail width at the base points to a point at the tip. It is filled and outlined like the body, and joined with it seamlessly. The default.</td></tr>
+    <tr><th>Line</th><td>A single stroke from the base center to the tip, <code>line_width</code> wide, in the border color, drawn under the body so the join is hidden. The base points have no effect; only the base-center handle shows.</td></tr>
+    <tr><th>Bubbles</th><td>The "thought bubble" chain: <code>bubble_count</code> circles spaced evenly along the path, from the base center to the tip. The first circle's diameter is the tail width, and each next one is 60 percent of the one before. The circles are filled and outlined like the body. Works on every body shape; the default on a cloud.</td></tr>
+  </tbody>
+</table>
+
+<p><strong>4.8.5 Several tails.</strong> A callout may have any number of tails. Each tail
+has its own tip, base points, style, form, marker and anchor. Fill, border and shadow are
+shared. Tails are drawn in list order, and a later tail's wedge joins the body and the
+earlier tails into one outline.</p>
+
+<p><strong>4.8.6 Adding and removing tails.</strong></p>
+
+<ul>
+  <li><em>Add tail</em> in the Property Panel, or in the callout's context menu, adds a tail
+  with <code>auto_place</code> on. Its tip is 80 px from the body, on the side with the
+  fewest tails (above, right, below, left on a tie). It takes the tool's current tail
+  defaults. Point editing starts with the new tip selected.</li>
+  <li>In point editing, Ctrl+click on the canvas adds a tail whose tip is the click
+  point. The tip is anchored if <em>Attach tips to objects</em> is on and a target is
+  there.</li>
+  <li>In point editing, select a tip handle and press Delete to remove that tail. The
+  context menu over a tail has <em>Remove tail</em>.</li>
+  <li>Removing the last tail leaves a tail-less callout. <em>Add tail</em> gives it a tail
+  again.</li>
+</ul>
+
+<h3 id="s4-9">Tip Markers</h3>
+
+<p>A tip marker is drawn at the tip, in the border color, <code>tip_marker_size</code>
+across.</p>
+
+<ul>
+  <li><strong>None</strong>: the default.</li>
+  <li><strong>Dot</strong>: a filled circle centered on the tip.</li>
+  <li><strong>Arrowhead</strong>: a filled triangle whose point is the tip, aimed along the
+  last stretch of the tail's path.</li>
+  <li><strong>Circle</strong>: an unfilled ring centered on the tip, outlined at the border
+  width. It circles the target without covering it.</li>
+</ul>
+
+<h3 id="s4-10">Anchored Tips</h3>
+
+<ul>
+  <li><strong>Anchor targets.</strong> A tip can anchor to the topmost vector, text, marker,
+  or callout object under it. It can also anchor to a group. It cannot anchor to its own
+  callout. Raster images are not anchor targets, because the screenshot itself is a
+  raster image, and every tip would otherwise anchor to it.</li>
+  <li><strong>Making an anchor.</strong> When <em>Attach tips to objects</em> is on (the
+  default), a tip released over an anchor target is anchored to it: at creation (4.3),
+  after a tip drag (4.13), and on Ctrl+click (4.8.6). While a tip is dragged, the target
+  it would anchor to shows a highlight. Holding Alt while releasing places the tip without
+  anchoring it.</li>
+  <li><strong>What the anchor stores.</strong> The target's <code>item_id</code>, and the
+  anchored point in the target's own coordinates. Moving, resizing, rotating, or flipping
+  the target carries the tip with it.</li>
+  <li><strong>Moving the callout.</strong> Moving the callout moves the body and every tip
+  that is not anchored. Anchored tips stay on their targets, and those tails stretch.
+  Moving the callout and its target together moves both, and the tip moves once.</li>
+  <li><strong>Showing an anchor.</strong> In point editing, an anchored tip handle shows a
+  small link mark. Hovering it highlights the target.</li>
+  <li><strong>Detaching.</strong> Drag the tip with Alt held, choose <em>Detach tail</em> from
+  the context menu, or press <em>Detach</em> in the Property Panel. The tip keeps its
+  current position.</li>
+  <li><strong>Target deleted.</strong> The anchor stays in the callout, and the tip stays
+  where the target last put it. An undo that brings the target back resumes the anchor,
+  with no separate step. If the file is saved while the target is gone, the tip's last
+  position is written. On load, an anchor whose target is missing is dropped.</li>
+  <li><strong>Copy, paste, duplicate.</strong> When the callout and its target are copied
+  together, the pasted callout's anchors point to the pasted target. When the callout is
+  copied without its target, the pasted callout's tips are not anchored and keep their
+  positions.</li>
+  <li><strong>No extra undo steps.</strong> An anchored tip is computed from its target when
+  it is drawn, so moving a target records no change to the callout. The callout's
+  bounding rectangle is refreshed whenever a target's geometry changes.</li>
+</ul>
+
+<h3 id="s4-11">Fill and Header</h3>
+
+<p><strong>4.11.1 Fill.</strong> <code>fill_type</code> is solid (one color,
+<code>bg_color</code>), linear (from <code>bg_color</code> to <code>bg_color_2</code> at
+<code>gradient_angle</code>), or radial (from <code>bg_color</code> at the body's center to
+<code>bg_color_2</code> at its edge). One fill covers the body and every wedge and bubble
+of the tails, spread across the body's bounding rectangle, so the tails continue the
+body's gradient. <code>fill_opacity</code> applies to the whole fill.</p>
+
+<p><strong>4.11.2 Header strip.</strong> When <code>header_enabled</code> is on, a band
+filled with <code>header_color</code> runs across the top of the body, cut to the
+outline. It holds <code>header_document</code>, a second rich text document that uses the
+same padding. Its height follows its text. The body text sits below it. A header needs a
+body with a flat top: rectangle, rounded rectangle, banner, tag, hexagon, or cut-corner
+rectangle. On a pill, ellipse, cloud, or starburst, the Header check box stays live, and
+pressing it shows: "A header needs a body with a flat top: rectangle, rounded rectangle,
+banner, tag, hexagon, or cut-corner rectangle. Change the body shape first." If a callout
+with a header is changed to a shape without a flat top, the header is kept but not drawn,
+and it returns when the shape changes back. Double-clicking the strip starts typing in the
+header (Section 2.4). Clicking the body text moves typing there, and clicking the strip
+moves it back.</p>
+
+<p><strong>4.11.3 3D edge.</strong> <code>edge_effect</code> gives the body and its wedge tails a raised edge, as if cut from a thick sheet: <em>Flat</em> (none, the default), <em>Bevel</em> (a flat, angled face, like a chamfer) or <em>Fillet</em> (a rounded face). The edge reaches <code>edge_size</code> px in from the outline, 2 to 20, default 6. Light comes from the top left: sides facing it are lightened and sides facing away are darkened, in proportion to how squarely they face. A bevel shades each side evenly and draws a faint crease where the face meets the flat top. A fillet fades each side's shade from the outline inward. The face inside the edge, the text, and the outline are unchanged, so the effect combines with any fill, gradient and shadow. Bubble and line tails are left flat. Older builds ignore the setting; Snagit has no equivalent (4.18).</p>
+
+<h3 id="s4-12">Tool Options Bar</h3>
+
+<p>Every control sets the default for the next callout. With callouts selected, a change
+also applies to them as one undo step, as the shared bar does today. No control is ever
+greyed out. A control whose action cannot apply says why when pressed.</p>
+
+<ul>
+  <li>Preset gallery (4.14), the leftmost control.</li>
+  <li>Font Family, Font Size, Bold / Italic / Underline, Text Color, Text Alignment.</li>
+  <li>Body Shape: dropdown with an icon for each of the ten shapes.</li>
+  <li>Fill Color, Border Color, Border Width, Border Style.</li>
+  <li>Tail Style: toggle group (Straight, Curved, Elbow).</li>
+  <li>Tail Form: toggle group (Wedge, Line, Bubbles).</li>
+  <li>Tail Width: spin box, 4 to 100 px, for new tails. With callouts selected, it widens or
+  narrows every selected tail evenly about its base center.</li>
+  <li>Tip Marker: dropdown (None, Dot, Arrowhead, Circle).</li>
+  <li>Attach tips to objects: toggle, on by default.</li>
+  <li>Text Fit: dropdown (Fixed, Grow taller, Shrink to text, Scale text to fit).</li>
+  <li>Edge: dropdown (Flat, Bevel, Fillet), 4.11.3.</li>
+</ul>
+
+<h3 id="s4-13">Post-Creation Editing</h3>
+
+<p><strong>Select tool</strong> (Doug, 12-11-26, replacing the double-click entry of 2.0):</p>
+
+<ul>
+  <li>A single click on a callout selects it and shows two sets of handles at once: the body
+  handles and every tail's handles. No double-click is needed, and the general transform
+  box of eight handles is not shown for a single callout.</li>
+  <li><strong>Body handles:</strong> four white squares at the corners of the body's
+  rectangle, joined by a dashed outline. Dragging one keeps the opposite corner fixed, and
+  the body is redrawn to fill the new rectangle, at least 20 × 20. Tips stay where they
+  are. Each drag is one undo step.</li>
+  <li><strong>Tail handles:</strong> four per tail: the tip, the two base points where the
+  tail crosses the outline, and the base center between them (the table below).</li>
+  <li><strong>The tail is pinned to the body's center.</strong> Dragging the tip swings the
+  tail round the center: its base center moves to where the line from the body's center
+  to the tip crosses the outline, and its two base points keep the tail's width on either
+  side. Dragging a base point or the base center then places the tail by hand until the
+  tip is dragged again.</li>
+  <li>A press on the body, away from a handle, moves the callout. Anchored tips stay on
+  their targets (4.10).</li>
+  <li>Double-click inside the text area starts typing in place (Section 2.4).
+  Double-click the header strip starts typing in the header.</li>
+  <li>Escape deselects the callout. Selecting several items shows the general transform
+  box, as before. Rotation of a single callout is set in the Property Panel.</li>
+  <li>The cursor is an I-beam over text and a crosshair over a tail or the outline.</li>
+</ul>
+
+<p><strong>Handles.</strong> The callout's handles come from a session in the point-editing
+mode of <code>snapmock/tools/point_edit.py</code>, which now starts on a single click:</p>
 
 <table>
   <colgroup><col class="w-medium"><col class="w-medium"><col></colgroup>
   <thead>
-    <tr><th>Shape</th><th>ID</th><th>Description</th></tr>
+    <tr><th>Handle</th><th>Look</th><th>Drag</th></tr>
   </thead>
   <tbody>
-    <tr><th>Rounded Rectangle</th><td><code>rounded_rect</code></td><td>A rectangle with configurable corner radius. The default and most common shape. The tail attaches to the nearest edge.</td></tr>
-    <tr><th>Rectangle</th><td>rect</td><td>A sharp-cornered rectangle. Simple and clean for technical annotations.</td></tr>
-    <tr><th>Ellipse</th><td>ellipse</td><td>An oval bubble. The tail attaches to the ellipse perimeter at the optimal angle. Text area is an inset rectangle within the ellipse.</td></tr>
-    <tr><th>Cloud</th><td>cloud</td><td>A cloud-shaped bubble made of overlapping circles along the perimeter. The tail is rendered as a series of decreasing circles ("thought bubble" style) instead of a solid tail.</td></tr>
-    <tr><th>Starburst</th><td>starburst</td><td>A starburst / explosion shape with jagged edges. Configurable number of points (8-24, default 12). Useful for "POW" style annotations.</td></tr>
-    <tr><th>Pill</th><td>pill</td><td>A rectangle where the left and right edges are perfect semicircles (<code>border_radius</code> = height/2). Useful for horizontal labels.</td></tr>
+    <tr><th>Body corner</th><td>White square, 8 px</td><td>Resizes the body; the opposite corner stays.</td></tr>
+    <tr><th>Tip</th><td>Red circle, 10 px; a link mark when anchored</td><td>Moves the tip and swings the tail round the body's center, keeping its width. Anchors on release (4.10). Shift limits the angle from the base center to 15-degree steps. Alt releases without anchoring, and detaches an anchored tip.</td></tr>
+    <tr><th>Start base point, end base point</th><td>Blue squares, 8 px</td><td>Moves that one point along the outline, to the outline point nearest the cursor, widening or narrowing the tail. Shift snaps to corners and to the middles of straight sides.</td></tr>
+    <tr><th>Base center</th><td>Blue diamond, 10 px</td><td>Moves both base points along the outline together, keeping the tail width.</td></tr>
+    <tr><th>Curve control</th><td>Green circle (curved tails)</td><td>Bends the curve. Dashed guide lines run to the base center and the tip.</td></tr>
+    <tr><th>Bend</th><td>Green circle (elbow tails)</td><td>Moves the bend.</td></tr>
   </tbody>
 </table>
 
-<h3 id="s4-5">Tail Geometry</h3>
-
-<p><strong>4.5.1 Tail Attachment Calculation:</strong></p>
-
 <ul>
-  <li>When <code>tail_base_edge</code> is "Auto" (default), the edge is selected based on the
-  angle from the bubble center to the <code>tail_tip</code>: if the <code>tail_tip</code>
-  is mostly below the bubble, the bottom edge is selected; if mostly to the right, the
-  right edge; etc.</li>
-  <li>The <code>tail_base_position</code> along the chosen edge is auto-calculated to create
-  the most natural look: the base is positioned where a line from the bubble center to
-  <code>tail_tip</code> intersects the edge.</li>
-  <li>The user can override both <code>tail_base_edge</code> and
-  <code>tail_base_position</code> in the Property Panel or by dragging the tail base
-  handle in point-editing mode.</li>
+  <li>Clicking a handle selects it. The selected handle's tail is the tail the Property
+  Panel shows (4.13.1).</li>
+  <li>The line form hides both base-point handles. Its tail leaves from the base center.</li>
+  <li>Ctrl+click on the canvas adds a tail (4.8.6). Delete removes the selected handle's
+  tail.</li>
+  <li>Each tail drag is one MoveTailCommand (6.3); each body drag one property change of
+  <code>rect</code>.</li>
 </ul>
 
-<p><strong>4.5.2 Straight Tail:</strong></p>
+<p><strong>4.13.1 Property Panel.</strong> The panel's Callout section shows:</p>
 
 <ul>
-  <li>Two straight lines from the tail base (a segment of <code>tail_width</code> centered at
-  <code>tail_base_position</code> on the bubble edge) converging to <code>tail_tip</code>.</li>
-  <li>The tail is filled with <code>background_color</code> and stroked with
-  <code>border_color</code>/<code>border_width</code>, matching the bubble.</li>
-  <li>The tail integrates seamlessly with the bubble border: the bubble border is interrupted
-  where the tail meets it, and the tail border continues smoothly from the bubble border.</li>
+  <li>Body: shape, with the current shape's settings beneath it; text fit; maximum text width
+  (shrink to text only); the four paddings; vertical alignment.</li>
+  <li>Fill: type, color, second color, angle; fill opacity; 3D edge (Flat, Bevel, Fillet) and, unless flat, edge size.</li>
+  <li>Border: color, width, style, opacity.</li>
+  <li>Header: on or off, strip color.</li>
+  <li>Tails: a selector reading "Tail 2 of 3", then that tail's style, form, width, line
+  width, bubble count, tip marker, marker size, and placement ("Automatic" or "Set by
+  hand"), with the buttons <em>Reset tail placement</em>, <em>Detach</em>, <em>Add
+  tail</em>, and <em>Remove tail</em>. The width row widens or narrows the tail evenly
+  about its base center. A button that cannot act stays live and says why. For example,
+  <em>Detach</em> on a tail that is not anchored says "This tail is not attached to an
+  object."</li>
 </ul>
 
-<p><strong>4.5.3 Curved Tail:</strong></p>
+<p>The panel's Text Box rows for fill opacity and stroke opacity, and its Shadow section,
+stay as in 1.10.</p>
+
+<h3 id="s4-14">Style Presets</h3>
+
+<p>The callout uses the existing tool presets and tool themes (General UI PRD 5.2, 11.8,
+11.9; <code>snapmock/core/tool_themes.py</code>). A callout preset captures every creation
+default of 4.12, plus the shape settings, fill, header settings, padding, and tail
+defaults.</p>
 
 <ul>
-  <li>Two Bezier curves from the tail base to <code>tail_tip</code>, creating a smooth tapered
-  shape.</li>
-  <li>The control points for the curves are automatically calculated to create a natural
-  S-curve or C-curve.</li>
-  <li>The curvature direction is based on the angle of the tail relative to the bubble edge.</li>
-  <li>The user can adjust the curvature in point-editing mode by dragging a control point on
-  the tail.</li>
+  <li><strong>Gallery.</strong> For the Callout tool, the preset dropdown becomes a gallery.
+  Each preset shows as a small drawn callout in its own style, with its name.</li>
+  <li><strong>Apply to selection.</strong> With callouts selected, choosing a preset applies
+  its style to them as one undo step. Text, size, tips, base points, and anchors are
+  kept.</li>
+  <li><strong>Save as preset.</strong> <em>Save current as preset…</em> at the end of the
+  gallery stores the selected callout's style, or the tool's current defaults when
+  nothing is selected. Managing presets stays in the Manage Presets dialog.</li>
+  <li><strong>Built-in presets.</strong> Six: Classic (yellow rounded rectangle), Note
+  (white, gray border, header strip), Warning (red fill, white bold text, starburst),
+  Info (blue gradient rounded rectangle), Thought (cloud, bubble tail), and Label (pill,
+  line tail, dot marker). They follow the built-in Default theme's rules for built-in
+  values.</li>
 </ul>
 
-<p><strong>4.5.4 Elbow Tail:</strong></p>
-
-<ul>
-  <li>Two line segments meeting at a right angle, creating an L-shaped tail.</li>
-  <li>The first segment extends perpendicular to the bubble edge. The second segment turns 90
-  degrees toward <code>tail_tip</code>.</li>
-  <li>The tail maintains its tapered width (wider at the base, narrowing to
-  <code>tail_tip</code>).</li>
-  <li>The bend point is auto-calculated but can be adjusted by dragging in point-editing mode.</li>
-</ul>
-
-<p><strong>4.5.5 Cloud Tail (for Cloud bubble shape):</strong></p>
-
-<ul>
-  <li>Instead of a solid tail, the cloud bubble uses a series of 3-5 circles decreasing in
-  size from the bubble edge to the <code>tail_tip</code>.</li>
-  <li>The circles are filled with <code>background_color</code> and stroked with
-  <code>border_color</code>.</li>
-  <li>The circles are spaced evenly along the line from bubble edge to <code>tail_tip</code>.</li>
-  <li>Circle sizes: largest circle is <code>tail_width</code>/2, each subsequent circle is 60%
-  of the previous.</li>
-</ul>
-
-<h3 id="s4-6">Tool Options Bar</h3>
-
-<p>The Callout tool's Tool Options Bar shows:</p>
+<h3 id="s4-15">Rendering</h3>
 
 <ol>
-  <li>Font Family: QFontComboBox.</li>
-  <li>Font Size: editable QComboBox.</li>
-  <li>Bold / Italic / Underline: toggle buttons.</li>
-  <li>Text Color: color swatch.</li>
-  <li>Text Alignment: toggle group (Left, Center, Right).</li>
-  <li>Bubble Fill Color: color swatch (default light yellow).</li>
-  <li>Border Color: color swatch.</li>
-  <li>Border Width: spinbox.</li>
-  <li>Border Style: dropdown (Solid, Dashed, Dotted, DashDot, DashDotDot).</li>
-  <li>Bubble Shape: dropdown with visual icons for each shape.</li>
-  <li>Tail Style: toggle group (Straight, Curved, Elbow).</li>
-  <li>Tail Width: spinbox (4-100px).</li>
+  <li>Shadow, when on, under the combined shape: body, wedge and bubble tails, line tails,
+  and markers.</li>
+  <li>Line-form tails, as strokes, under the body.</li>
+  <li>The body united with every wedge tail as one path, filled (4.11.1) and outlined, with
+  no seam where a tail meets the body.</li>
+  <li>Bubble-form tails' circles, filled and outlined.</li>
+  <li>Header strip, cut to the outline, with its text.</li>
+  <li>Body text in the text area (4.7).</li>
+  <li>Tip markers.</li>
 </ol>
 
-<h3 id="s4-7">Post-Creation Editing</h3>
+<p>While text is being typed, step 6 (or the header text in step 5) is drawn by the
+in-place editor instead. Nothing else changes, so the callout looks the same while you
+type.</p>
 
-<p><strong>Inline Text Editing:</strong></p>
-
-<p>Same as TextItem (Section 2.4). Double-click the bubble body to enter edit mode. The
-full rich text engine is available.</p>
-
-<p><strong>Select Tool Interactions:</strong></p>
+<h3 id="s4-16">Hit Testing</h3>
 
 <ul>
-  <li>Single click selects the entire callout (bubble + tail).</li>
-  <li>TransformHandles appear around the bounding box of the entire callout (bubble + tail
-  tip).</li>
-  <li>Dragging the callout moves both the bubble and the tail tip together (maintains relative
-  positions).</li>
-  <li>Resizing via corner handles resizes the bubble. The tail tip position remains fixed (the
-  tail stretches/shrinks to maintain its target).</li>
-  <li>Resizing via edge midpoint handles resizes the bubble on that axis.</li>
-</ul>
-
-<p><strong>Point Editing Mode:</strong></p>
-
-<p>Double-clicking the tail (not the bubble text) enters point-editing mode for the tail.
-The following handles are available:</p>
-
-<ul>
-  <li>Tail Tip handle (red circle, 10x10): drag to reposition where the callout points to.
-  This is the most commonly adjusted handle.</li>
-  <li>Tail Base handle (blue circle, 8x8): drag along the bubble edge to adjust where the tail
-  attaches. Constrained to the bubble perimeter.</li>
-  <li>Tail Curvature handle (green circle, 8x8, visible only for Curved tails): drag to adjust
-  the curve. Dashed guide lines connect to the base and tip.</li>
-  <li>Tail Bend handle (green circle, 8x8, visible only for Elbow tails): drag to adjust where
-  the right-angle bend occurs.</li>
-  <li>Escape exits point-editing mode.</li>
-</ul>
-
-<p><strong>Distinct Double-Click Targets:</strong></p>
-
-<ul>
-  <li>Double-click on the bubble body text area: enters text editing mode.</li>
-  <li>Double-click on the tail or bubble border: enters point-editing mode for the tail.</li>
-  <li>The cursor changes to indicate which mode will be entered: I-beam over text area,
-  crosshair over tail/border.</li>
-</ul>
-
-<h3 id="s4-8">Rendering</h3>
-
-<p>The rendering order for a callout is:</p>
-
-<ol>
-  <li>Shadow (if enabled): rendered for the combined bubble + tail shape.</li>
-  <li>Tail fill: the tail shape is filled with <code>background_color</code>.</li>
-  <li>Bubble fill: the bubble shape is filled with <code>background_color</code>.</li>
-  <li>Tail border: the outer edges of the tail are stroked (not the edges where the tail meets
-  the bubble).</li>
-  <li>Bubble border: the bubble outline is stroked, excluding the section where the tail
-  attaches.</li>
-  <li>Text: QTextDocument rendered inside the bubble text area (<code>bubble_rect</code> inset
-  by padding).</li>
-  <li>If text exceeds the bubble text area, the text overflows outside the bubble boundary but
-  remains fully visible. Text is never clipped or hidden.</li>
-</ol>
-
-<p><strong>Seamless Tail Integration:</strong></p>
-
-<p>The critical rendering challenge is making the tail and bubble appear as a single
-unified shape. This is achieved by constructing a single QPainterPath that combines the
-bubble outline and tail outline into one continuous path, with the shared edges (where
-tail meets bubble) omitted. This combined path is used for both filling and stroking,
-ensuring no visible seam or double-stroke at the junction.</p>
-
-<h3 id="s4-9">Hit Testing</h3>
-
-<ul>
-  <li>The <code>shape()</code> returns the combined path of the bubble body and the tail.
-  Clicking anywhere on the bubble or the tail selects the callout.</li>
-  <li>The tail hit area includes a 4px padding on each side to make thin tails easier to
+  <li>The hit area is the body, every wedge, the bubble circles, and each line tail
+  widened to at least 8 px.</li>
+  <li>Each tail's hit area gets 4 px of padding on each side, so thin tails are easy to
   click.</li>
-  <li>For Cloud bubble tails (circles), each circle in the tail chain is included in the hit
-  test path.</li>
+  <li>In point editing, handles are hit before the callout.</li>
 </ul>
 
-<h3 id="s4-10">Status Bar Hints</h3>
+<h3 id="s4-17">Status Bar Hints</h3>
 
 <table>
   <colgroup><col class="w-medium"><col></colgroup>
@@ -1302,12 +1645,82 @@ ensuring no visible seam or double-stroke at the junction.</p>
     <tr><th>State</th><th>Status Bar Text</th></tr>
   </thead>
   <tbody>
-    <tr><th>Tool active, idle</th><td>Click to place callout tail tip, then drag to position the bubble.</td></tr>
-    <tr><th>Drawing (dragging)</th><td>Drag to position the bubble. Shift: constrain tail angle. Release to create.</td></tr>
-    <tr><th>Editing text</th><td>Type to insert text. Ctrl+B: bold. Escape: exit editing.</td></tr>
-    <tr><th>Point editing (tail)</th><td>Drag tail tip (red) to repoint. Drag base (blue) to reattach. Escape: exit.</td></tr>
+    <tr><td>Tool active, idle</td><td>Press on the point to annotate, then drag to place the callout. Click for a default callout.</td></tr>
+    <tr><td>Drawing</td><td>Drag to place the body. Shift: 15° steps. Release to create. Esc: cancel.</td></tr>
+    <tr><td>Typing</td><td>Type to insert text. Ctrl+B: bold. Esc: stop typing.</td></tr>
+    <tr><td>Callout selected</td><td>Drag a white corner to resize the body, the tip (red) to swing the tail round the body's center, a base point (blue square) to widen it, or the blue diamond to slide it. Ctrl+click: add tail. Delete: remove tail.</td></tr>
+    <tr><td>Dragging a tip over a target</td><td>Release to attach to this object. Hold Alt to place without attaching.</td></tr>
   </tbody>
 </table>
+
+<h3 id="s4-18">Snagit File Support</h3>
+
+<p>Confidence: the Snagit names below come from
+<code>docs/Snagit-SNAGX-File-Format-Support.md</code> and its sample files. That
+document lists <code>CalloutTails</code> as a list, <code>TailStyle</code> values
+Triangle, Remix, and None, and <code>CalloutShape</code> values
+<code>CTBalloon1</code> to <code>CTBalloon6</code> and <code>CTBasicSpeechBubble1</code>.
+Checked against the 34 sample callouts on 12-11-26: 33 use <code>CTBalloon1</code> with
+Triangle tails, one <code>CTBasicSpeechBubble1</code> with a Remix tail. A Triangle's
+<code>ControlPoints</code> hold a pair of ratios and then the tail's two base points in
+page coordinates. Every sample has one tail. What the other shape values look like, and
+how Snagit draws several tails, are not verified.</p>
+
+<ul>
+  <li><strong>Reading:</strong> every entry of <code>CalloutTails</code> becomes a tail, not
+  only the first. Triangle reads as a straight wedge whose base points are its two control points.
+  Remix reads as a curved wedge. None reads as no tails. Every
+  <code>CalloutShape</code> reads as the rounded rectangle, the only shape the samples
+  show clearly. Text
+  alignment, padding, dash style, and shadow are read where the file has them.</li>
+  <li><strong>Writing:</strong> every tail's tip is written, and the first tail's base points
+  are written as its control points. Curved tails are written as Remix, the rest as
+  Triangle, no tails as None. Every body shape is written as <code>CTBalloon1</code>. Anchors, gradients, the header strip, tip markers, the line and
+  bubbles forms, the new shapes, and the fit modes have no known Snagit equivalent. Each
+  is written as its nearest appearance, and the losses are listed in the SNAGX
+  document.</li>
+</ul>
+
+<h3 id="s4-19">Project File Compatibility</h3>
+
+<ul>
+  <li>A callout saved by 2.0 writes <code>tails</code> and the new keys (5.2). It also
+  writes the 1.10 tail keys for its first tail, so an older Snapmockit still shows the
+  callout with that tail.</li>
+  <li>A callout saved before 2.0 reads as one tail. Its <code>tail_tip</code>,
+  <code>tail_style</code>, and <code>tail_control_point</code> carry over. Its base points
+  come from <code>tail_base_edge</code>, <code>tail_base_position</code>, and
+  <code>tail_width</code>, converted to outline positions. <code>auto_place</code> is on
+  when the edge was Auto. Form is wedge, or bubbles on a cloud. The single
+  <code>padding</code> value fills all four paddings. <code>auto_height</code> maps to
+  <code>text_fit</code> (4.7.3).</li>
+  <li>The project format version does not change. Every new key has a default, so a file
+  that lacks it reads as before.</li>
+</ul>
+
+<h3 id="s4-20">Delivery Phases</h3>
+
+<p>Doug, 12-11-26: "build it as one build and go now." The six parts below were built
+together, on the branch <code>callout-redesign</code>, with one stopping point at the end,
+where Doug checks the whole build on the display.</p>
+
+<ol>
+  <li><strong>Typing in place and text area.</strong> Section 2.4's in-place editor for the
+  text box and the callout; the text area per shape (4.7.1); four-sided padding.</li>
+  <li><strong>Tail model and point editing.</strong> The <code>tails</code> list, outline
+  positions, file conversion (4.19), the point-editing session with every handle (4.13),
+  base points and base center, automatic placement (4.8.3), several tails, add and remove,
+  MoveTailCommand and SetTailsCommand (6.3), and the Property Panel's Body and Tails
+  rows.</li>
+  <li><strong>Tail forms, markers, anchors.</strong> Line and bubbles forms, tip markers,
+  anchored tips, and creation placement inside the canvas.</li>
+  <li><strong>Shapes and fit.</strong> The four new shapes and the shape settings; the four
+  text fit values.</li>
+  <li><strong>Fill, header, presets.</strong> Gradients, the header strip, the preset
+  gallery, apply to selection, and the six built-in presets.</li>
+  <li><strong>Snagit and acceptance.</strong> The Snagit mapping (4.18) and the full pass of
+  Section 8.3.</li>
+</ol>
 
 <h2 id="s5">Data Models</h2>
 
@@ -1342,34 +1755,42 @@ ensuring no visible seam or double-stroke at the junction.</p>
 
 <h3 id="s5-2">CalloutItem Data Model</h3>
 
+<p>2.0 lists the keys as the project file writes them. 1.10 listed keys the code never used
+(<code>bubble_rect</code>, <code>text_html</code>, <code>background_color</code>,
+<code>bubble_radius</code>); the code has always written <code>rect</code>,
+<code>html</code>, <code>bg_color</code>, and <code>border_radius</code>. Keys marked
+<em>legacy</em> are still written for the first tail and read from older files (4.19).</p>
+
 <table>
   <colgroup><col class="w-medium"><col class="w-short"><col></colgroup>
   <thead>
-    <tr><th>Property</th><th>Type</th><th>Serialization Key</th></tr>
+    <tr><th>Key</th><th>Type</th><th>Value</th></tr>
   </thead>
   <tbody>
-    <tr><th><code>bubble_rect</code></th><td>QRectF</td><td>"<code>bubble_rect</code>": {"x": float, "y": float, "w": float, "h": float}</td></tr>
-    <tr><th><code>text_html</code></th><td>str</td><td>"<code>text_html</code>": "&lt;html&gt;...&lt;/html&gt;"</td></tr>
-    <tr><th><code>bubble_shape</code></th><td>str</td><td>"<code>bubble_shape</code>": "<code>rounded_rect</code>" | "rect" | "ellipse" | "cloud" | "starburst" | "pill"</td></tr>
-    <tr><th><code>bubble_radius</code></th><td>float</td><td>"<code>bubble_radius</code>": float</td></tr>
-    <tr><th><code>tail_tip</code></th><td>QPointF</td><td>"<code>tail_tip</code>": {"x": float, "y": float}</td></tr>
-    <tr><th><code>tail_style</code></th><td>str</td><td>"<code>tail_style</code>": "straight" | "curved" | "elbow"</td></tr>
-    <tr><th><code>tail_width</code></th><td>float</td><td>"<code>tail_width</code>": float</td></tr>
-    <tr><th><code>tail_base_position</code></th><td>float</td><td>"<code>tail_base_position</code>": float (0.0-1.0)</td></tr>
-    <tr><th><code>tail_base_edge</code></th><td>str</td><td>"<code>tail_base_edge</code>": "auto" | "top" | "right" | "bottom" | "left"</td></tr>
-    <tr><th><code>tail_control_point</code></th><td>QPointF (nullable)</td><td>"<code>tail_control_point</code>": {"x": float, "y": float} | null</td></tr>
-    <tr><th><code>background_color</code></th><td>str</td><td>"<code>background_color</code>": "#RRGGBBAA"</td></tr>
-    <tr><th><code>background_enabled</code></th><td>bool</td><td>"<code>background_enabled</code>": bool</td></tr>
-    <tr><th><code>border_color</code></th><td>str</td><td>"<code>border_color</code>": "#RRGGBBAA"</td></tr>
-    <tr><th><code>border_width</code></th><td>float</td><td>"<code>border_width</code>": float</td></tr>
-    <tr><th><code>border_style</code></th><td>"<code>border_style</code>": "solid" | "dashed" | "dotted" | "dashdot" | "dashdotdot"</td></tr>
-    <tr><th><code>padding_top</code></th><td>float</td><td>"<code>padding_top</code>": float</td></tr>
-    <tr><th><code>padding_right</code></th><td>float</td><td>"<code>padding_right</code>": float</td></tr>
-    <tr><th><code>padding_bottom</code></th><td>float</td><td>"<code>padding_bottom</code>": float</td></tr>
-    <tr><th><code>padding_left</code></th><td>float</td><td>"<code>padding_left</code>": float</td></tr>
-    <tr><th><code>auto_height</code></th><td>bool</td><td>"<code>auto_height</code>": bool</td></tr>
-    <tr><th><code>vertical_align</code></th><td>str</td><td>"<code>vertical_align</code>": "top" | "middle" | "bottom"</td></tr>
-    <tr><th><code>starburst_points</code></th><td>int</td><td>"<code>starburst_points</code>": int (only for starburst shape)</td></tr>
+    <tr><th><code>rect</code></th><td>list</td><td>[x, y, w, h] of the body</td></tr>
+    <tr><th><code>html</code>, <code>text</code></th><td>str</td><td>Body text as HTML, and as plain text</td></tr>
+    <tr><th><code>bubble_shape</code></th><td>str</td><td>"rounded_rect" | "rect" | "pill" | "ellipse" | "cloud" | "starburst" | "banner" | "tag" | "hexagon" | "cut_corner"</td></tr>
+    <tr><th><code>border_radius</code>, <code>starburst_points</code>, <code>starburst_depth</code>, <code>cloud_lobes</code>, <code>banner_notch</code>, <code>tag_point</code>, <code>hexagon_slant</code>, <code>cut_corner</code></th><td>number</td><td>Shape settings (4.6)</td></tr>
+    <tr><th><code>tails</code></th><td>list</td><td>One object per tail: <code>tip</code> [x, y]; <code>base_start</code>, <code>base_end</code> (0.0–1.0); <code>auto_place</code> bool; <code>style</code> "straight" | "curved" | "elbow"; <code>form</code> "wedge" | "line" | "bubbles"; <code>control_point</code> [x, y] | null; <code>line_width</code>; <code>bubble_count</code>; <code>tip_marker</code> "none" | "dot" | "arrowhead" | "circle"; <code>tip_marker_size</code>; <code>anchor</code> {"item_id": str, "point": [x, y]} | null</td></tr>
+    <tr><th><code>fill_type</code></th><td>str</td><td>"solid" | "linear" | "radial"</td></tr>
+    <tr><th><code>bg_color</code>, <code>bg_color_2</code></th><td>str</td><td>"#AARRGGBB"</td></tr>
+    <tr><th><code>gradient_angle</code></th><td>float</td><td>degrees</td></tr>
+    <tr><th><code>fill_opacity</code>, <code>stroke_opacity</code></th><td>float</td><td>0.0–1.0</td></tr>
+    <tr><th><code>border_color</code></th><td>str</td><td>"#AARRGGBB"</td></tr>
+    <tr><th><code>border_width</code></th><td>float</td><td>px</td></tr>
+    <tr><th><code>border_style</code></th><td>str</td><td>"solid" | "dashed" | "dotted" | "dashdot" | "dashdotdot"</td></tr>
+    <tr><th><code>padding_top</code>, <code>padding_right</code>, <code>padding_bottom</code>, <code>padding_left</code></th><td>float</td><td>px</td></tr>
+    <tr><th><code>text_fit</code></th><td>str</td><td>"fixed" | "grow_height" | "shrink_to_text" | "scale_text"</td></tr>
+    <tr><th><code>max_text_width</code></th><td>float</td><td>px</td></tr>
+    <tr><th><code>vertical_align</code></th><td>str</td><td>"top" | "center" | "bottom"</td></tr>
+    <tr><th><code>edge_effect</code></th><td>str</td><td>"none" | "bevel" | "fillet"</td></tr>
+    <tr><th><code>edge_size</code></th><td>float</td><td>px, 2–20</td></tr>
+    <tr><th><code>header_enabled</code></th><td>bool</td><td></td></tr>
+    <tr><th><code>header_html</code></th><td>str</td><td>Header text as HTML</td></tr>
+    <tr><th><code>header_color</code></th><td>str</td><td>"#AARRGGBB"</td></tr>
+    <tr><th><code>font_family</code>, <code>font_size</code>, <code>text_color</code></th><td>—</td><td>Default font and color, as 1.10</td></tr>
+    <tr><th>Shared keys</th><td>—</td><td><code>type</code>, <code>item_id</code>, <code>layer_id</code>, <code>pos</code>, <code>transform</code>, flips, the item entry, and the shadow keys, as 1.10</td></tr>
+    <tr><th><em>Legacy:</em> <code>tail_tip</code>, <code>tail_style</code>, <code>tail_width</code>, <code>tail_base_position</code>, <code>tail_base_edge</code>, <code>tail_control_point</code>, <code>padding</code>, <code>auto_height</code></th><td>—</td><td>Written from the first tail and the top padding so older builds read the callout; read only when <code>tails</code> is absent (4.19)</td></tr>
   </tbody>
 </table>
 
@@ -1453,7 +1874,11 @@ format value from <code>old_values</code>.</p>
 <p><strong><code>description()</code>:</strong> "Format text [property]" (e.g., "Format
 text Bold", "Format text Font Size")</p>
 
-<h3 id="s6-3">MoveTailCommand (Callout-specific)</h3>
+<h3 id="s6-3">MoveTailCommand and SetTailsCommand (Callout-specific)</h3>
+
+<p><strong>MoveTailCommand</strong> records one drag in point editing: a tip, a base point,
+the base center, a curve control, or a bend. It also records anchoring and detaching,
+which happen on the same release.</p>
 
 <table>
   <colgroup><col class="w-medium"><col class="w-short"><col></colgroup>
@@ -1462,25 +1887,36 @@ text Bold", "Format text Font Size")</p>
   </thead>
   <tbody>
     <tr><th><code>item_id</code></th><td>UUID</td><td>The callout item.</td></tr>
-    <tr><th><code>old_tail_tip</code></th><td>QPointF</td><td>Previous tail tip position.</td></tr>
-    <tr><th><code>new_tail_tip</code></th><td>QPointF</td><td>New tail tip position.</td></tr>
-    <tr><th><code>old_tail_base_position</code></th><td>float</td><td>Previous tail base position.</td></tr>
-    <tr><th><code>new_tail_base_position</code></th><td>float</td><td>New tail base position.</td></tr>
-    <tr><th><code>old_tail_base_edge</code></th><td>str</td><td>Previous tail base edge.</td></tr>
-    <tr><th><code>new_tail_base_edge</code></th><td>str</td><td>New tail base edge.</td></tr>
-    <tr><th><code>old_control_point</code></th><td>QPointF (nullable)</td><td>Previous curve control point.</td></tr>
-    <tr><th><code>new_control_point</code></th><td>QPointF (nullable)</td><td>New curve control point.</td></tr>
+    <tr><th><code>tail_index</code></th><td>int</td><td>Which tail.</td></tr>
+    <tr><th><code>old_tail</code></th><td>tail record</td><td>The whole tail before the drag (4.5).</td></tr>
+    <tr><th><code>new_tail</code></th><td>tail record</td><td>The whole tail after the drag.</td></tr>
   </tbody>
 </table>
 
-<p><strong><code>redo()</code>:</strong> Apply all new_ values to the callout item.</p>
+<p><strong><code>redo()</code>:</strong> set the tail at <code>tail_index</code> to
+<code>new_tail</code>. <strong><code>undo()</code>:</strong> set it to
+<code>old_tail</code>. <strong><code>merge_with</code>(other):</strong> merge consecutive
+drags of the same tail of the same callout within 300 ms.
+<strong><code>description()</code>:</strong> "Move callout tail".</p>
 
-<p><strong><code>undo()</code>:</strong> Apply all old_ values to the callout item.</p>
+<p><strong>SetTailsCommand</strong> replaces the whole tail list. It records adding and
+removing tails, Reset tail placement, Detach from the Property Panel, and every per-tail
+property change made in the Tool Options Bar or the Property Panel, including width.</p>
 
-<p><strong><code>merge_with</code>(other):</strong> Merge consecutive tail drags on the
-same item within 300ms.</p>
+<table>
+  <colgroup><col class="w-medium"><col class="w-short"><col></colgroup>
+  <thead>
+    <tr><th>Property</th><th>Type</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr><th><code>items</code></th><td>list</td><td>For each callout changed: its <code>item_id</code>, old tail list, and new tail list. One command covers a change applied to several selected callouts.</td></tr>
+    <tr><th><code>label</code></th><td>str</td><td>The description, for example "Add callout tail", "Remove callout tail", "Change tail form".</td></tr>
+  </tbody>
+</table>
 
-<p><strong><code>description()</code>:</strong> "Move callout tail"</p>
+<p>Both commands meet Technical Architecture PRD 3.7: undo restores the document exactly.
+An anchored tip's position is computed from its target when drawn, so it is not command
+state; the commands record the anchor record itself.</p>
 
 <h2 id="s7">Serialization</h2>
 
@@ -1606,28 +2042,50 @@ styles for all formatting.</p>
 <h3 id="s8-3">Callout Bubble Tool</h3>
 
 <ol>
-  <li>Click-and-drag creation correctly places the tail tip at the press point and the bubble
-  at the release position.</li>
-  <li>Single-click creation produces a default-sized callout and enters edit mode.</li>
-  <li>All six bubble shapes (RoundedRect, Rect, Ellipse, Cloud, Starburst, Pill) render
-  correctly with proper text area calculation.</li>
-  <li>All three tail styles (Straight, Curved, Elbow) render correctly.</li>
-  <li>Cloud bubble uses the decreasing-circle tail style.</li>
-  <li>The tail integrates seamlessly with the bubble border (no visible seam or
-  double-stroke).</li>
-  <li>Moving the entire callout with the Select tool moves both bubble and tail together.</li>
-  <li>Resizing the bubble via TransformHandles resizes only the bubble while the tail tip
-  stays fixed.</li>
-  <li>Point-editing mode: tail tip handle allows repositioning the annotation target.</li>
-  <li>Point-editing mode: tail base handle allows sliding the attachment point along the
-  bubble edge.</li>
-  <li>Point-editing mode: curvature/bend handles adjust Curved and Elbow tails respectively.</li>
-  <li>Double-click on text area enters text editing. Double-click on tail/border enters point
-  editing.</li>
-  <li>Tail auto-calculates the optimal base edge and position when <code>tail_base_edge</code>
-  is "Auto".</li>
-  <li>Shadow renders correctly for the combined bubble + tail shape.</li>
-  <li>All callout properties serialize and deserialize correctly.</li>
+  <li>Press, drag, release places the tip at the press point and the body at the release
+  position. Single-click creation makes a default callout that stays inside the canvas
+  whenever one of the four placements fits.</li>
+  <li>Typing happens inside the body. Text wraps at the text area's width, with padding and
+  vertical alignment, and the body, tails, and shadow stay drawn. A screenshot taken while
+  typing and one taken after typing ends match, apart from the cursor and the dashed text
+  area outline, at 50, 100, and 200 percent zoom and on a rotated callout.</li>
+  <li>The same is true of the text box.</li>
+  <li>All ten body shapes draw correctly, and text stays inside each shape's text area at
+  every allowed setting.</li>
+  <li>Changing the body shape keeps the text, size, tails, and base points' outline
+  positions.</li>
+  <li>Each base point drags on its own along the outline, across corners, and widens or
+  narrows the tail. The base center drags both together. The two never cross or come
+  within 4 px.</li>
+  <li>A tail with automatic placement turns to face its tip as the body or tip moves.
+  Dragging a base point turns automatic placement off; Reset tail placement turns it back
+  on.</li>
+  <li>Straight, curved, and elbow styles each draw correctly in the wedge, line, and
+  bubbles forms.</li>
+  <li>A wedge joins the body with no seam or double outline, including a wedge that spans a
+  corner.</li>
+  <li>Several tails: add by the Property Panel, the context menu, and Ctrl+click; remove by
+  Delete and the context menu; a callout with no tails draws and saves.</li>
+  <li>The four tip markers draw at the tip; the arrowhead points along the tail.</li>
+  <li>An anchored tip follows its target through move, resize, rotate, and flip. Moving
+  the callout alone leaves anchored tips in place. Alt places without anchoring and
+  detaches. Deleting the target leaves the tip in place, and undoing the delete resumes
+  the anchor. Copying with and without the target behaves as 4.10 states.</li>
+  <li>Each of the four text fit values behaves as 4.7.3 states.</li>
+  <li>Linear and radial gradients run continuously across the body and its tails.</li>
+  <li>Bevel and Fillet lighten the top-left of the edge, darken the bottom-right, and leave the face inside the edge unchanged.</li>
+  <li>The header strip draws on the six flat-topped shapes. On the other four, the Header
+  check box answers with the 4.11.2 message. Typing moves between header and body by
+  clicking.</li>
+  <li>The preset gallery shows drawn previews. Applying a preset to selected callouts is one
+  undo step and keeps text, size, and tails. The six built-in presets exist.</li>
+  <li>No callout control or button in the Tool Options Bar or Property Panel is ever
+  greyed out; each one that cannot act says why.</li>
+  <li>Shadow draws under the combined shape of the body, tails, and markers.</li>
+  <li>Every property of 5.2 saves and loads. A 1.10 file loads with its one tail in the same
+  place, and a 2.0 file opens in a 1.10 build with its first tail.</li>
+  <li>A .snagx file with several callout tails opens with all of them, and a callout written
+  to .snagx reopens in Snagit with every tail.</li>
 </ol>
 
 <h3 id="s8-4">Command &amp; Undo/Redo</h3>
@@ -1656,6 +2114,9 @@ styles for all formatting.</p>
   <li>Auto-height recalculation on each keystroke takes less than 16ms (one frame at 60 FPS).</li>
   <li>Callout tail rendering with curved paths maintains 60 FPS during tail tip drag.</li>
   <li>Find/Replace highlighting across a 10,000-character document takes less than 200ms.</li>
+  <li>Typing in place: a keystroke in a 2,000-character callout appears within 16ms.</li>
+  <li>Dragging an object with 10 tips anchored to it keeps 60 FPS.</li>
+  <li>Dragging a base point on a starburst or cloud body keeps 60 FPS.</li>
 </ol>
 
 <p><em>--- End of Text &amp; Callout Annotation Tools PRD ---</em></p>
@@ -1664,6 +2125,31 @@ styles for all formatting.</p>
 
 <p>These items were raised by the conversion from Word. None of them changes a
 requirement; each needs a decision before this document leaves draft.</p>
+
+<div class="note issue">
+  <span class="note-label">Open — callout 2.0: Snagit shapes and several tails</span>
+  <p>The samples show how Snagit stores one Triangle tail (4.18), but only two shape values
+  and never more than one tail. What <code>CTBalloon2</code> to <code>CTBalloon6</code> look
+  like, and how Snagit draws a callout written with several tails, need a Snagit-made
+  sample to confirm.</p>
+</div>
+
+<div class="note issue">
+  <span class="note-label">Open — callout 2.0: Technical Architecture Section 10</span>
+  <p>The build is expected to add modules inside existing packages, for example the outline
+  geometry of the callout and the in-place editor. No new package and no new top-level
+  module is planned. Each phase names its modules in the Technical Architecture PRD's
+  Section 10, as earlier work has done.</p>
+</div>
+
+<div class="note issue">
+  <span class="note-label">Open — callout 2.0: text that follows the curve</span>
+  <p>Deferred by Doug's decision of 12-11-26 (4.7.2). Text in round and jagged bodies wraps in
+  a rectangle. Wrapping each line to the outline would need a custom line layout and a
+  custom editor. It is a candidate for a later version.</p>
+</div>
+
+
 
 <div class="note issue">
   <span class="note-label">Open — The title page carried February 2026 while the change log placed versi</span>

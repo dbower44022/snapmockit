@@ -11,12 +11,12 @@
 
 <header class="doc-head">
   <h1>Technical Architecture</h1>
-  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.84</span>
+  <span class="doc-id">SnapMock · Product Requirements Document · Version 1.85</span>
   <dl class="doc-meta">
     <dt>Product</dt>         <dd>SnapMock — open source screenshot annotation and user interface mockup tool</dd>
     <dt>Covers</dt>          <dd>Scene graph · Layers · Tools · Selection · Raster operations · Commands · File I/O · Rendering · Data models · Plugins · Platforms · Performance</dd>
-    <dt>Document version</dt><dd>1.84</dd>
-    <dt>Last Updated</dt>    <dd>12-11-26 14:29</dd>
+    <dt>Document version</dt><dd>1.85</dd>
+    <dt>Last Updated</dt>    <dd>12-11-26 16:23</dd>
     <dt>Author</dt>          <dd>Doug Bower</dd>
     <dt>Repository</dt>      <dd>dbower44022/snapmockit</dd>
   </dl>
@@ -31,6 +31,13 @@
       <tr><th>Version</th><th>Date</th><th>Author</th><th>Summary of change</th><th>Approval</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td>1.85</td>
+        <td class="nowrap">12-11-26 16:23</td>
+        <td>Doug Bower</td>
+        <td><strong>Section 10</strong> gains <code>snapmock/items/callout_geometry.py</code>, the callout's outlines, outline positions, text areas and tail paths (Text &amp; Callout PRD 2.0). No new package and no new top-level module.</td>
+        <td><span class="status open">Pending</span></td>
+      </tr>
       <tr>
         <td>1.84</td>
         <td class="nowrap">12-11-26 14:29</td>
@@ -714,6 +721,12 @@
       <tr><th>Date</th><th>Section</th><th>Type</th><th>Detail</th></tr>
     </thead>
     <tbody>
+      <tr>
+        <td class="nowrap">12-11-26 16:23</td>
+        <td>10</td>
+        <td>Built</td>
+        <td>Callout redesign (Text &amp; Callout PRD 2.0, built on the branch <code>callout-redesign</code>): the new module <code>snapmock/items/callout_geometry.py</code> holds the pure geometry; <code>callout_item.py</code> now holds a callout with any number of tails.</td>
+      </tr>
       <tr>
         <td class="nowrap">12-11-26 14:29</td>
         <td>3.7</td>
@@ -2728,7 +2741,8 @@ docstring.</p>
         arrow_item.py             # line with arrowhead annotation
         base_item.py              # abstract base class for all scene annotation items
         blur_item.py              # region that applies blur/pixelate effect to layers below
-        callout_item.py           # speech-bubble annotation with configurable shape and tail
+        callout_geometry.py       # callout outlines, outline positions, text areas, tail paths (Text PRD 4)
+        callout_item.py           # text body with any number of tails, anchors, fit, header (Text PRD 4)
         ellipse_item.py           # ellipse / circle annotation
         emoji_item.py             # a Unicode emoji drawn in the platform's colour emoji font
         freehand_item.py          # freehand drawn path annotation

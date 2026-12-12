@@ -192,7 +192,8 @@ def test_callout_own_controls_write_defaults_applied_to_new_items(main_window: M
     tool._apply_creation_defaults(item)  # noqa: SLF001
     assert item.bubble_shape == BubbleShape.ELLIPSE
     assert item.tail_style == TailStyle.CURVED
-    assert item.tail_width == 33.0
+    # Stored as a share of the outline, so it comes back within rounding (PR #12 CI)
+    assert item.tail_width == pytest.approx(33.0, abs=0.01)
 
 
 def test_select_tool_bar_shows_selection_and_alignment(main_window: MainWindow) -> None:

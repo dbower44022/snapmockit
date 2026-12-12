@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPainterPathStroker, QPen
 
 from snapmock.config.constants import (
@@ -31,7 +31,7 @@ from snapmock.config.constants import (
     BorderStyle,
     VerticalAlign,
 )
-from snapmock.core.rich_text_mixin import RichTextMixin
+from snapmock.core.rich_text_mixin import RichTextMixin, TextFrame
 from snapmock.items.base_item import SnapGraphicsItem
 from snapmock.items.shadow import ShadowMixin
 from snapmock.items.vector_item import STROKE_STYLE_MAP, with_alpha
@@ -80,6 +80,7 @@ class TextItem(ShadowMixin, RichTextMixin, SnapGraphicsItem):
         self._text_scale_factor: float = 1.0
         self._min_width: float = DEFAULT_TEXT_WIDTH
         self._min_height: float | None = None  # None = 1 line + padding
+        self._editing_part: str | None = None
         self.setPos(pos_x, pos_y)
 
     # --- backward-compat property shims ---
@@ -419,6 +420,42 @@ class TextItem(ShadowMixin, RichTextMixin, SnapGraphicsItem):
             path.addRect(text_rect)
         return path
 
+    # --- typing in place (Text PRD 2.4) ---
+
+    @property
+    def editing_part(self) -> str | None:
+        """ "body" while the in-place editor draws this item's text, else None."""
+        return self._editing_part
+
+    @editing_part.setter
+    def editing_part(self, value: str | None) -> None:
+        self._editing_part = value
+        self.update()
+
+    def text_frame(self) -> TextFrame:
+        """Where the text is laid out and drawn, in item coordinates (Text PRD 2.4).
+
+        The document is laid out at ``width`` and drawn at ``origin`` scaled by ``scale``;
+        ``area`` is the padded text area of the frame.
+        """
+        w = self._item_width()
+        content_w = max(1.0, w - 2 * self._padding)
+        doc_h = self.document_height(content_w)
+        frame_h = self._frame_height()
+        inner_h = frame_h - 2 * self._padding
+        y_offset = self._padding
+        if self._vertical_align == VerticalAlign.CENTER:
+            y_offset += max(0.0, (inner_h - doc_h) / 2)
+        elif self._vertical_align == VerticalAlign.BOTTOM:
+            y_offset += max(0.0, inner_h - doc_h)
+        scale = self._text_scale_factor if self._text_scale_factor > 0 else 1.0
+        return TextFrame(
+            origin=QPointF(self._padding, y_offset),
+            width=content_w / scale,
+            scale=scale,
+            area=QRectF(self._padding, self._padding, content_w, max(1.0, inner_h)),
+        )
+
     def paint(self, painter: QPainter | None, option: Any, widget: Any = None) -> None:
         if painter is None:
             return
@@ -455,15 +492,10 @@ class TextItem(ShadowMixin, RichTextMixin, SnapGraphicsItem):
                 painter.drawRect(frame_rect)
             painter.restore()
 
-        # Draw edit-mode indicator
-        if self._is_editing:
-            painter.save()
-            pen = QPen(QColor("#0078d7"), 2)
-            pen.setCosmetic(True)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(frame_rect)
-            painter.restore()
+        # While typing in place the editor draws the text (Text PRD 2.4)
+        if self._editing_part == "body":
+            self._end_flip(painter)
+            return
 
         # Compute text rect with padding and vertical alignment
         content_w = max(1.0, w - 2 * self._padding)
