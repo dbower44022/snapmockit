@@ -1,3 +1,3 @@
 """Snapmockit — open-source multi-platform screenshot annotation & UI mockup tool."""
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"

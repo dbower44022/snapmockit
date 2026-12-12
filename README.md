@@ -2,7 +2,7 @@
 
 Snapmockit is an open-source screenshot annotation and user interface mockup tool for Linux, Windows, and macOS, written in Python with PyQt6. Capture a screen, a window, or a region; annotate it with shapes, arrows, text, callouts, highlights, blur, numbered steps, stamps, and emoji on layers, and put a border around it; then export it as PNG, JPEG, SVG, or PDF, or save it as a project to come back to, with its undo history inside it. It reads and writes Snagit's `.snagx` files.
 
-Status: the application is complete against its ten product requirements documents (the `PRDs/` directory). Release 1.8.0 installs from the Python Package Index on any platform with Python 3.12 or later, and on Linux also ships as an AppImage and as a Flatpak from the project's own signed Flatpak repository; on Linux it puts itself in the desktop's main menu from Help > Add to Menu. The Windows and macOS capture backends are written but have not yet been tested on those machines.
+Status: the application is complete against its ten product requirements documents (the `PRDs/` directory). Release 1.9.0 installs from the Python Package Index on any platform with Python 3.12 or later, and on Linux also ships as an AppImage and as a Flatpak from the project's own signed Flatpak repository; on Linux it puts itself in the desktop's main menu from Help > Add to Menu. The Windows and macOS capture backends are written but have not yet been tested on those machines.
 
 ## Install from the Python Package Index (any platform)
 
