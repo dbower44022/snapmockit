@@ -1,6 +1,6 @@
 # Callout Redesign — Implementation Notes
 
-Last Updated: 12-11-26 21:03 · Revision 1.0
+Last Updated: 12-12-26 01:30 · Revision 1.1
 
 These notes cover how the callout redesign was built. The redesign is version 2.3 of the Text & Callout Annotation Tools PRD (`PRDs/SnapMock-Text-Callout-Annotation-Tools-PRD.html`). That PRD is the source of truth for behaviour. These notes record what was built, where it lives, how it was checked, and what remains open.
 
@@ -8,17 +8,21 @@ These notes cover how the callout redesign was built. The redesign is version 2.
 
 | Revision | Date | Author | Summary |
 |---|---|---|---|
+| 1.1 | 12-12-26 01:30 | Claude (Claude Code) for Doug Bower | Section 1: released in v1.9.0. |
 | 1.0 | 12-11-26 21:03 | Claude (Claude Code) for Doug Bower | First version, written at the close of the session that specified, built and merged the redesign. |
 
 ## Change log
 
 | Date | Change |
 |---|---|
+| 12-12-26 01:30 | Released in v1.9.0 on 12-12-26 (release commit and tag `c9a86a6`; `docs/Release-Engineering.md` 1.29 and 1.30). |
 | 12-11-26 21:03 | Notes created: status, what was built, where it lives, how it was checked, decisions, open items. |
 
 ## 1. Status
 
 **Done and merged into `main`.** The work was merged through pull request #12 as merge commit `ace2569`. It contains two commits: `0de047b` (the build) and `ebb322f` (a test fix that the automatic test run on GitHub needed). Doug checked the build on the display three times and approved it each time: the first build, the single-click handles, and the 3D edges. The working folder `~/work/callout-redesign` and the `callout-redesign` branch, local and on GitHub, have been deleted.
+
+**Released in v1.9.0 on 12-12-26** on GitHub, the Python Package Index and the Flatpak repository; Doug received it through the Update Manager (`docs/Release-Engineering.md` 1.29 and 1.30).
 
 **The sequence:**
 
