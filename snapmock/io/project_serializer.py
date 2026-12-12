@@ -394,6 +394,14 @@ def load_project(path: Path) -> SnapScene:
             item = cls.deserialize(item_data)
             scene.addItem(item)
 
+    # A callout tip anchored to an object the file lacks keeps its position (Text &
+    # Callout PRD 4.10)
+    from snapmock.items.callout_item import CalloutItem
+
+    for item in scene.all_annotation_items():
+        if isinstance(item, CalloutItem):
+            item.drop_missing_anchors()
+
     # Stacking order: the saved array is topmost first, so give every top-level item
     # the z-value of its place in its layer's item_ids
     from snapmock.commands.arrange_commands import apply_layer_z_values

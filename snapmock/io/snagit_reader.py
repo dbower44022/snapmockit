@@ -329,13 +329,13 @@ def _convert_callout(obj: dict[str, Any]) -> CalloutItem:
     w = abs(p2[0] - p1[0])
     h = abs(p2[1] - p1[1])
 
-    # Tail
+    # Tails (Text & Callout PRD 4.18): every entry of CalloutTails, in local coordinates
     tails = obj.get("CalloutTails", [])
-    if tails:
-        tx, ty = _parse_point(tails[0])
-        tail_tip = QPointF(tx - x, ty - y)  # Convert to local coords
-    else:
-        tail_tip = QPointF(w / 2, h + 30)
+    tips = []
+    for raw in tails:
+        tx, ty = _parse_point(raw)
+        tips.append(QPointF(tx - x, ty - y))
+    tail_tip = tips[0] if tips else QPointF(w / 2, h + 30)
 
     # Text from RTF
     text = "Callout"
@@ -358,7 +358,7 @@ def _convert_callout(obj: dict[str, Any]) -> CalloutItem:
     item._bg_color = QColor(obj.get("BackgroundColor", "#FFFFFFFF"))
     item._border_color = QColor(obj.get("ForegroundColor", "#FFFC4242"))
     item._border_width = float(obj.get("StrokeWidth", 2))
-    item._padding = float(obj.get("ToolPadding", 4))
+    item.padding = float(obj.get("ToolPadding", 4))
     valign_map = {
         "Top": VerticalAlign.TOP,
         "Center": VerticalAlign.CENTER,
@@ -375,7 +375,44 @@ def _convert_callout(obj: dict[str, Any]) -> CalloutItem:
     ha = halign_map.get(obj.get("ToolHorizontalAlign", "Center"))
     if ha is not None:
         item.set_alignment(ha)
+    _apply_callout_tails(item, obj, tips, x, y)
     return item
+
+
+def _apply_callout_tails(
+    item: CalloutItem, obj: dict[str, Any], tips: list[QPointF], x: float, y: float
+) -> None:
+    """Snagit's tails onto the callout (Text & Callout PRD 4.18).
+
+    Seen in the 34 sample callouts: ``TailStyle`` Triangle with ``ControlPoints`` holding a
+    pair of ratios and then the tail's two base points in page coordinates, and Remix with
+    a single ``"0,0"`` control point. Triangle reads as a straight wedge whose base points
+    are the two control points; Remix as a curved wedge; None as no tails.
+    """
+    from snapmock.config.constants import TailStyle
+    from snapmock.items.callout_geometry import width_fraction
+
+    style = str(obj.get("TailStyle", "Triangle"))
+    if style == "None" or not tips:
+        item.tails = []
+        return
+    tails = [item.new_tail(tip) for tip in tips]
+    for tail in tails:
+        tail.style = TailStyle.CURVED if style == "Remix" else TailStyle.STRAIGHT
+    controls = obj.get("ControlPoints", [])
+    if style == "Triangle" and isinstance(controls, list) and len(controls) >= 3:
+        item.tails = tails
+        outline = item.outline()
+        a = _parse_point(controls[1])
+        b = _parse_point(controls[2])
+        ta = outline.nearest(QPointF(a[0] - x, a[1] - y))
+        tb = outline.nearest(QPointF(b[0] - x, b[1] - y))
+        if width_fraction(ta, tb) > 0.5:
+            ta, tb = tb, ta
+        if width_fraction(ta, tb) * outline.total >= 4.0:
+            tails[0].base_start, tails[0].base_end = ta, tb
+            tails[0].auto_place = False
+    item.tails = tails
 
 
 def _convert_text(obj: dict[str, Any]) -> TextItem:

@@ -3389,15 +3389,20 @@ class MainWindow(QMainWindow):
         layer = self._scene.layer_manager.active_layer
         if layer is None:
             return
+        from snapmock.items.callout_item import item_ids_in, remap_anchors
+
         items: list[SnapGraphicsItem] = []
         for item_data in data:
             item_type = item_data.get("type", "")
             cls = ITEM_REGISTRY.get(item_type)
             if cls is not None:
-                item = cls.deserialize(item_data)
-                # A pasted copy is a new item: the original keeps its id
-                item.renew_ids()
-                items.append(item)
+                items.append(cls.deserialize(item_data))
+        # A pasted copy is a new item: the original keeps its id. Callout tips anchored
+        # to a copied object follow the copy (Text & Callout PRD 4.10).
+        old_ids = item_ids_in(items)
+        for item in items:
+            item.renew_ids()
+        remap_anchors(items, dict(zip(old_ids, item_ids_in(items), strict=False)))
         if not items:
             return
         if anchor is not None:
@@ -3523,9 +3528,12 @@ class MainWindow(QMainWindow):
         layer = self._scene.layer_manager.active_layer
         if layer is None:
             return
+        from snapmock.items.callout_item import link_copied_anchors
+
+        made = [item.clone() for item in items]
+        link_copied_anchors(list(items), made)
         clones: list[QGraphicsItem] = []
-        for item in items:
-            clone = item.clone()
+        for clone in made:
             clone.setPos(clone.pos().x() + 10, clone.pos().y() + 10)
             self._scene.command_stack.push(AddItemCommand(self._scene, clone, layer.layer_id))
             clones.append(clone)

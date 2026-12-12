@@ -66,7 +66,7 @@ from snapmock.commands.merge_commands import MergeLayersCommand
 from snapmock.commands.modify_property import ModifyPropertiesCommand, ModifyPropertyCommand
 from snapmock.commands.move_item_layer import MoveItemToLayerCommand
 from snapmock.commands.move_items import MoveItemsCommand
-from snapmock.commands.move_tail_command import MoveTailCommand
+from snapmock.commands.move_tail_command import MoveTailCommand, SetTailsCommand
 from snapmock.commands.raster_commands import (
     CropCanvasCommand,
     RasterCutCommand,
@@ -192,6 +192,14 @@ def _document(scene: SnapScene) -> Doc:
     )  # fmt: skip
 
 
+def _move_tail(d: Any) -> MoveTailCommand:
+    old = d.callout.tail(0)
+    new = old.copy()
+    new.tip = QPointF(-60, 140)
+    new.auto_place = False
+    return MoveTailCommand(d.callout, 0, old, new)
+
+
 def _bold_values(item: TextItem, end: int) -> dict[int, Any]:
     values: dict[int, Any] = {}
     for i in range(end):
@@ -294,14 +302,10 @@ SCENARIOS: dict[type[BaseCommand], Callable[[Doc], BaseCommand]] = {
     RenumberStepsCommand: lambda d: RenumberStepsCommand(d.scene, 1),
     ChangeStampCommand: _change_stamp,
     ChangeEmojiCommand: lambda d: ChangeEmojiCommand(d.emoji, "🎉"),
-    MoveTailCommand: lambda d: MoveTailCommand(
-        d.callout,
-        d.callout.tail_tip,
-        QPointF(-60, 140),
-        d.callout.tail_base_position,
-        d.callout.tail_base_position,
-        d.callout.tail_base_edge.value,
-        d.callout.tail_base_edge.value,
+    MoveTailCommand: _move_tail,
+    SetTailsCommand: lambda d: SetTailsCommand(
+        [(d.callout, d.callout.tails, [*d.callout.tails, d.callout.new_tail()])],
+        "Add callout tail",
     ),
     TextEditCommand: lambda d: TextEditCommand(d.text, d.text.html(), "<p>Changed text</p>"),
     TextFormatCommand: lambda d: TextFormatCommand(
@@ -436,7 +440,7 @@ def test_every_document_command_class_has_a_scenario() -> None:
     missing = {cls.__name__ for cls in classes - SCENARIOS.keys()}
     assert not missing, f"command classes with no scenario: {sorted(missing)}"
     # 47 under snapmock/commands/, the importer's, and saved history's RestoreStatesCommand
-    assert len(classes) == 49
+    assert len(classes) == 50
 
 
 def test_every_document_command_class_overrides_touched_objects() -> None:

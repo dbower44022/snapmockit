@@ -361,7 +361,13 @@ class ResizeImageCommand(BaseCommand):
             target._width = source._width  # noqa: SLF001
         elif isinstance(target, CalloutItem) and isinstance(source, CalloutItem):
             target._rect = source._rect  # noqa: SLF001
-            target._tail_tip = source._tail_tip  # noqa: SLF001
+            target._params = source.shape_params  # noqa: SLF001
+            target.border_width = source.border_width
+            target.padding_top = source.padding_top
+            target.padding_right = source.padding_right
+            target.padding_bottom = source.padding_bottom
+            target.padding_left = source.padding_left
+            target.tails = source.tails
             target.font = source.font
         elif isinstance(target, BlurItem) and isinstance(source, BlurItem):
             target._rect = source._rect  # noqa: SLF001

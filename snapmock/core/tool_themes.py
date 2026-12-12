@@ -42,6 +42,8 @@ from snapmock.config.constants import (
     ColorFormat,
     CornerRadiusMode,
     DisplayMode,
+    EdgeEffect,
+    FillType,
     FontWeight,
     HeadSize,
     HeadStyle,
@@ -50,7 +52,10 @@ from snapmock.config.constants import (
     PolygonMode,
     StrokeCap,
     StrokeJoin,
+    TailForm,
     TailStyle,
+    TextFit,
+    TipMarker,
     VerticalAlign,
 )
 from snapmock.config.migration import data_directory
@@ -83,6 +88,11 @@ _ENUM_TYPES: dict[str, type[Enum]] = {
     "VerticalAlign": VerticalAlign,
     "BubbleShape": BubbleShape,
     "TailStyle": TailStyle,
+    "TailForm": TailForm,
+    "TipMarker": TipMarker,
+    "TextFit": TextFit,
+    "FillType": FillType,
+    "EdgeEffect": EdgeEffect,
     "BadgeShape": BadgeShape,
     "BorderStyle": BorderStyle,
     "DisplayMode": DisplayMode,
@@ -127,6 +137,110 @@ def migrate_opacity(values: ToolValues, defaults: ToolValues) -> ToolValues:
     for key in targets:
         out[key] = fraction
     return out
+
+
+def migrate_padding(values: ToolValues, defaults: ToolValues) -> ToolValues:
+    """*values* with a stored single ``padding`` spread over the four padding keys, when
+    the tool now takes four (the callout, Text & Callout PRD 2.0, 4.4) and none is set."""
+    if "padding" not in values or "padding" in defaults:
+        return values
+    sides = ("padding_top", "padding_right", "padding_bottom", "padding_left")
+    if not all(key in defaults for key in sides) or any(key in values for key in sides):
+        return values
+    out = dict(values)
+    try:
+        value = max(0.0, float(out.pop("padding")))
+    except (TypeError, ValueError):
+        return out
+    for key in sides:
+        out[key] = value
+    return out
+
+
+# ---- built-in presets ------------------------------------------------------------------
+
+
+def _builtin_callout_presets() -> list[ToolPreset]:
+    """The six callout presets of Text & Callout PRD 2.0, 4.14. They are listed beside the
+    user's preset files and are not files: saving one under its own name writes a file
+    that takes its place; deleting one is not possible."""
+
+    def preset(name: str, **values: Any) -> ToolPreset:
+        return ToolPreset("callout", name, values)
+
+    plain = {"header_enabled": False, "tail_form": TailForm.WEDGE, "tip_marker": TipMarker.NONE}
+    return [
+        preset(
+            "Classic",
+            **plain,
+            bubble_shape=BubbleShape.ROUNDED_RECT,
+            fill_type=FillType.SOLID,
+            bg_color=QColor("#FFFFCC"),
+            border_color=QColor("#333333"),
+            text_color=QColor("#000000"),
+            bold=False,
+        ),
+        preset(
+            "Note",
+            **{**plain, "header_enabled": True},
+            bubble_shape=BubbleShape.RECT,
+            fill_type=FillType.SOLID,
+            bg_color=QColor("#FFFFFF"),
+            border_color=QColor("#8A8A8A"),
+            header_color=QColor("#5A5A5A"),
+            text_color=QColor("#000000"),
+            bold=False,
+        ),
+        preset(
+            "Warning",
+            **plain,
+            bubble_shape=BubbleShape.STARBURST,
+            fill_type=FillType.SOLID,
+            bg_color=QColor("#D32F2F"),
+            border_color=QColor("#7F0000"),
+            text_color=QColor("#FFFFFF"),
+            bold=True,
+        ),
+        preset(
+            "Info",
+            **plain,
+            bubble_shape=BubbleShape.ROUNDED_RECT,
+            fill_type=FillType.LINEAR,
+            bg_color=QColor("#E3F2FD"),
+            bg_color_2=QColor("#90CAF9"),
+            gradient_angle=90.0,
+            border_color=QColor("#1565C0"),
+            text_color=QColor("#0D2A4A"),
+            bold=False,
+        ),
+        preset(
+            "Thought",
+            **{**plain, "tail_form": TailForm.BUBBLES},
+            bubble_shape=BubbleShape.CLOUD,
+            fill_type=FillType.SOLID,
+            bg_color=QColor("#FFFFFF"),
+            border_color=QColor("#555555"),
+            text_color=QColor("#000000"),
+            bold=False,
+        ),
+        preset(
+            "Label",
+            **{**plain, "tail_form": TailForm.LINE, "tip_marker": TipMarker.DOT},
+            bubble_shape=BubbleShape.PILL,
+            fill_type=FillType.SOLID,
+            bg_color=QColor("#263238"),
+            border_color=QColor("#263238"),
+            text_color=QColor("#FFFFFF"),
+            bold=False,
+        ),
+    ]
+
+
+def builtin_presets(tool_id: str) -> list[ToolPreset]:
+    """The presets a tool ships with (Text & Callout PRD 2.0, 4.14); fresh copies."""
+    if tool_id == "callout":
+        return _builtin_callout_presets()
+    return []
 
 
 # The Preferences > Tools values and the creation-default key each one fills
@@ -344,12 +458,13 @@ class PresetStore:
     def _dir(self, tool_id: str) -> Path:
         return self._root / tool_id
 
-    def _scan(self, tool_id: str) -> dict[str, tuple[Path, ToolPreset]]:
-        found: dict[str, tuple[Path, ToolPreset]] = {}
+    def _scan(self, tool_id: str) -> dict[str, tuple[Path | None, ToolPreset]]:
+        """The tool's presets by name: each file's, then each built-in preset no file of
+        the same name replaces (path None)."""
+        found: dict[str, tuple[Path | None, ToolPreset]] = {}
         directory = self._dir(tool_id)
-        if not directory.is_dir():
-            return found
-        for path in sorted(directory.glob("*.json")):
+        paths = sorted(directory.glob("*.json")) if directory.is_dir() else []
+        for path in paths:
             data = _read_json(path)
             if data is None or data.get("tool_id") != tool_id:
                 continue
@@ -357,7 +472,14 @@ class PresetStore:
             if not name or name in found:
                 continue
             found[name] = (path, ToolPreset(tool_id, name, decode_values(data.get("values"))))
+        for preset in builtin_presets(tool_id):
+            found.setdefault(preset.name, (None, preset))
         return found
+
+    def is_builtin(self, tool_id: str, name: str) -> bool:
+        """True when *name* is a built-in preset no file replaces."""
+        entry = self._scan(tool_id).get(name)
+        return entry is not None and entry[0] is None
 
     def names(self, tool_id: str) -> list[str]:
         return [p.name for p in self.presets(tool_id)]
@@ -375,7 +497,9 @@ class PresetStore:
         """Create or overwrite the preset named ``preset.name``."""
         found = self._scan(preset.tool_id)
         path = _file_for(
-            self._dir(preset.tool_id), preset.name, {n: e[0] for n, e in found.items()}
+            self._dir(preset.tool_id),
+            preset.name,
+            {n: e[0] for n, e in found.items() if e[0] is not None},
         )
         _write_json(
             path,
@@ -394,12 +518,13 @@ class PresetStore:
             return
         path, preset = entry
         preset.name = new
-        path.unlink()
+        if path is not None:
+            path.unlink()
         self.save(preset)
 
     def delete(self, tool_id: str, name: str) -> None:
         entry = self._scan(tool_id).get(name)
-        if entry is not None:
+        if entry is not None and entry[0] is not None:
             entry[0].unlink(missing_ok=True)
 
 
@@ -544,7 +669,8 @@ class ToolThemeManager(QObject):
 
     def _migrated(self, tool_id: str, values: ToolValues) -> ToolValues:
         """*values* with a stored ``opacity_pct`` migrated for the tool (decision 2)."""
-        return migrate_opacity(values, self._factory.get(tool_id, {}))
+        defaults = self._factory.get(tool_id, {})
+        return migrate_padding(migrate_opacity(values, defaults), defaults)
 
     def _preset_values(self, tool_id: str, preset: ToolPreset) -> ToolValues:
         """The values *preset* gives the tool: its own, migrated, over the active theme's

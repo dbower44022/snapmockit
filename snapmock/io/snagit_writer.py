@@ -217,9 +217,7 @@ def _round_trip_update(item: SnapGraphicsItem, obj: dict[str, Any]) -> dict[str,
         x2 = x1 + r.width()
         y2 = y1 + r.height()
         obj["PointsArray"] = [f"{x1:.0f},{y1:.0f}", f"{x2:.0f},{y2:.0f}"]
-        # Update tail
-        tip = item._tail_tip
-        obj["CalloutTails"] = [f"{tip.x() + pos.x():.0f},{tip.y() + pos.y():.0f}"]
+        obj.update(_callout_tail_fields(item))
     elif isinstance(item, TextItem):
         pos = item.scenePos()
         w = item._width
@@ -381,10 +379,6 @@ def _item_to_callout(item: CalloutItem) -> dict[str, Any]:
     x2 = x1 + r.width()
     y2 = y1 + r.height()
 
-    tip = item._tail_tip
-    tail_x = tip.x() + pos.x()
-    tail_y = tip.y() + pos.y()
-
     rtf = text_to_rtf_base64(
         item.text,
         item.font.family(),
@@ -398,8 +392,7 @@ def _item_to_callout(item: CalloutItem) -> dict[str, Any]:
         "BorderStyle": "Middle",
         "CalloutShape": "CTBalloon1",
         "CalloutStyle": "Plain",
-        "CalloutTails": [f"{tail_x:.0f},{tail_y:.0f}"],
-        "ControlPoints": [],
+        **_callout_tail_fields(item),
         "DashType": "Solid",
         "DropShadowEnabled": False,
         "FitToWidth": False,
@@ -417,16 +410,44 @@ def _item_to_callout(item: CalloutItem) -> dict[str, Any]:
         "ShadowDirectionY": 4,
         "ShadowOpacity": 50,
         "StrokeWidth": int(item._border_width),
-        "TailStyle": "Triangle",
         "TextOutlineColor": "#FFFFFFFF",
         "TextOutlineWidth": 0,
         "TextSelectionColor": "#FF000000",
         "ToolHorizontalAlign": _get_halign_str(item),
         "ToolMode": "Callout",
-        "ToolPadding": int(item._padding),
+        "ToolPadding": int(item.padding),
         "ToolVerticalAlign": {"top": "Top", "center": "Center", "bottom": "Bottom"}.get(
             item._vertical_align.value, "Center"
         ),
+    }
+
+
+def _callout_tail_fields(item: CalloutItem) -> dict[str, Any]:
+    """CalloutTails, ControlPoints and TailStyle for *item* (Text & Callout PRD 4.18).
+
+    Every tail's tip is written. The samples show one tail per callout, with ControlPoints
+    holding a pair of ratios and then that tail's two base points, so the first tail's base
+    points are written that way. Curved tails are written as Remix, the rest as Triangle;
+    a callout with no tails as None. Forms, markers and anchors have no Snagit equivalent.
+    """
+    from snapmock.config.constants import TailStyle
+
+    to_scene = item.mapToScene
+    if item.tail_count == 0:
+        return {"CalloutTails": [], "ControlPoints": [], "TailStyle": "None"}
+    tips = []
+    for i in range(item.tail_count):
+        p = to_scene(item.resolved_tip(i))
+        tips.append(f"{p.x():.0f},{p.y():.0f}")
+    first = item.tail(0)
+    if first.style == TailStyle.CURVED:
+        return {"CalloutTails": tips, "ControlPoints": ["0,0"], "TailStyle": "Remix"}
+    geom = item.tail_geometries()[0]
+    a, b = to_scene(geom.start), to_scene(geom.end)
+    return {
+        "CalloutTails": tips,
+        "ControlPoints": ["0.945,0.935", f"{a.x():.0f},{a.y():.0f}", f"{b.x():.0f},{b.y():.0f}"],
+        "TailStyle": "Triangle",
     }
 
 

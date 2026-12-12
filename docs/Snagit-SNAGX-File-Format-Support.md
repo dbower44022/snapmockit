@@ -68,7 +68,7 @@ snapmock/io/
 | `Shape` (Rectangle) | PointsArray, ForegroundColor, BackgroundColor, StrokeWidth | `RectangleItem` | PointsArray corners → setPos + local QRectF(0,0,w,h) |
 | `Shape` (RoundedRectangle) | + CornerRadiusRatio | `RectangleItem` | CornerRadiusRatio × min(w,h) → corner_radius |
 | `Highlight` | PointsArray, BackgroundColor, Opacity | `RectangleItem` | Rectangle with semi-transparent fill, zero stroke, tagged `_snagit_highlight` |
-| `Callout` | PointsArray, RTFEncodedText, CalloutTails, BackgroundColor, ForegroundColor | `CalloutItem` | RTF → text/font/color, CalloutTails → tail_tip (converted to local coords) |
+| `Callout` | PointsArray, RTFEncodedText, CalloutTails, ControlPoints, TailStyle, BackgroundColor, ForegroundColor | `CalloutItem` | RTF → text/font/color; every CalloutTails entry → one tail (local coords); TailStyle Triangle → straight wedge whose base points are ControlPoints[1] and [2] (page coords, seen in all 33 Triangle samples), Remix → curved wedge, None → no tails (Text & Callout PRD 2.0, 4.18) |
 | `Text` | PointsArray, RTFEncodedText | `TextItem` | RTF → text/font/color, PointsArray width → item _width |
 | `Image` | PointsArray, Image (base64 PNG) | `RasterRegionItem` | Base64 decode → QPixmap, scaled to PointsArray bounding box |
 | `Stamp` | PointsArray, Image (base64 PDF/PNG) | `RasterRegionItem` or skipped | PNG stamps decode normally; PDF stamps are skipped with warning |
@@ -82,7 +82,7 @@ snapmock/io/
 | `RectangleItem` | `Shape` | QRectF + pos → PointsArray, corner_radius > 0 → RoundedRectangle + CornerRadiusRatio |
 | `RectangleItem` (highlight-tagged) | `Highlight` | fill_color → BackgroundColor |
 | `HighlightItem` | `Highlight` | Bounding rect → PointsArray, stroke_color → BackgroundColor; unchanged by the stroke's move to the `path_points` key, since the writer reads the item's bounding rectangle and not its points |
-| `CalloutItem` | `Callout` | Text/font/color → RTFEncodedText, tail_tip + pos → CalloutTails |
+| `CalloutItem` | `Callout` | Text/font/color → RTFEncodedText; every tail's tip → CalloutTails; the first tail's base points → ControlPoints[1..2] after the sample ratio pair `0.945,0.935`; curved → Remix, otherwise Triangle; no tails → None. Always written as `CTBalloon1`. Lost on write (no known Snagit equivalent): body shapes other than the rounded rectangle, anchors, gradients, the header strip, tip markers, the line and bubbles forms, the text fit values, and the base points of tails after the first. Several tails are written as several CalloutTails entries; the samples only ever show one, so how Snagit draws more is not verified. |
 | `TextItem` | `Text` | Text/font/color → RTFEncodedText |
 | `RasterRegionItem` | `Image` | QPixmap → base64 PNG in Image field |
 | `EllipseItem` | — | **Skipped** (no Snagit equivalent) |
@@ -250,9 +250,9 @@ Internal converters: `_item_to_arrow`, `_item_to_line`, `_item_to_shape`, `_item
 
 - [ ] **Text padding** — Map `ToolPadding` to internal margin in TextItem and CalloutItem rendering.
 
-- [ ] **Multiple callout shapes** — Map `CalloutShape` values (`CTBalloon1` through `CTBalloon6`, `CTBasicSpeechBubble1`, etc.) to different visual callout styles. Currently all callouts render as rounded rectangles.
+- [ ] **Multiple callout shapes** — Map `CalloutShape` values (`CTBalloon1` through `CTBalloon6`, `CTBasicSpeechBubble1`, etc.) to different visual callout styles. Currently all callouts read as rounded rectangles. The samples hold only `CTBalloon1` (33) and `CTBasicSpeechBubble1` (1), so what the other values look like is not known.
 
-- [ ] **Callout tail styles** — Map `TailStyle` (Triangle, Remix, None) and `ControlPoints` (bezier curves) to different tail rendering paths.
+- [x] **Callout tail styles** — Done in Text & Callout PRD 2.0 (12-11-26): Triangle, Remix and None are mapped, and a Triangle's `ControlPoints` give its two base points (the first entry is a ratio pair whose meaning is still unknown; it is written back as the samples' `0.945,0.935`).
 
 - [ ] **Multi-page documents** — Support loading all pages from `index.json.Pages[]`, either as separate scenes or as a page navigation UI.
 

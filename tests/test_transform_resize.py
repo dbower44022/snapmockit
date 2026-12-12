@@ -102,20 +102,20 @@ def test_text_scale_geometry_frame_properties() -> None:
 def test_callout_scale_geometry() -> None:
     item = CalloutItem(rect=QRectF(0, 0, 150, 60), tail_tip=QPointF(75, 90))
     item.scale_geometry(2.0, 2.0)
-    assert item._rect.width() == pytest.approx(300)  # noqa: SLF001
-    assert item._tail_tip.x() == pytest.approx(150)  # noqa: SLF001
-    assert item._tail_tip.y() == pytest.approx(180)  # noqa: SLF001
+    assert item.box_rect.width() == pytest.approx(300)
+    assert item.tail_tip.x() == pytest.approx(150)
+    assert item.tail_tip.y() == pytest.approx(180)
 
 
 def test_callout_scale_geometry_frame_properties() -> None:
     item = CalloutItem(rect=QRectF(0, 0, 150, 60), tail_tip=QPointF(75, 90))
-    item._border_width = 2.0  # noqa: SLF001
-    item._border_radius = 4.0  # noqa: SLF001
-    item._padding = 4.0  # noqa: SLF001
+    item.border_width = 2.0
+    item.border_radius = 4.0
+    item.padding = 4.0
     item.scale_geometry(2.0, 2.0)
-    assert item._border_width == pytest.approx(4.0)  # noqa: SLF001
-    assert item._border_radius == pytest.approx(8.0)  # noqa: SLF001
-    assert item._padding == pytest.approx(8.0)  # noqa: SLF001
+    assert item.border_width == pytest.approx(4.0)
+    assert item.border_radius == pytest.approx(8.0)
+    assert item.padding == pytest.approx(8.0)
 
 
 def test_blur_scale_geometry() -> None:

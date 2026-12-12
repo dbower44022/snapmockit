@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from PyQt6.QtGui import QContextMenuEvent
 
     from snapmock.core.layer_manager import LayerManager
+    from snapmock.items.callout_item import CalloutItem
     from snapmock.main_window import MainWindow
     from snapmock.tools.base_tool import BaseTool
 
@@ -236,12 +237,99 @@ def build_item_context_menu(parent: MainWindow, scene_pos: QPointF | None = None
             reset_emoji_action.triggered.connect(parent._emoji_reset_size)  # noqa: SLF001
         menu.addSeparator()
 
+    # --- Callout tail rows (Text & Callout PRD 4.8.6, 4.10) ---
+    from snapmock.items.callout_item import CalloutItem
+
+    if len(selected) == 1 and isinstance(selected[0], CalloutItem):
+        _add_callout_tail_rows(menu, parent, selected[0], scene_pos)
+        menu.addSeparator()
+
     # --- Properties ---
     props_action = menu.addAction("Properties...")
     if props_action is not None:
         props_action.triggered.connect(parent._show_item_properties)  # noqa: SLF001
 
     return menu
+
+
+def callout_tail_under(callout: CalloutItem, scene_pos: QPointF | None) -> int | None:
+    """The index of the callout's tail under *scene_pos*, or None."""
+    if scene_pos is None:
+        return None
+    from snapmock.tools.point_edit import mirror_point
+
+    return callout.tail_at(mirror_point(callout, callout.mapFromScene(scene_pos)))
+
+
+def callout_add_tail(parent: MainWindow, callout: CalloutItem) -> None:
+    """Context menu Add tail (4.8.6): a tail on the side with the fewest, in the style of
+    the last tail."""
+    from snapmock.commands.move_tail_command import SetTailsCommand
+
+    old = callout.tails
+    tail = callout.new_tail(defaults=old[-1] if old else None)
+    parent.scene.command_stack.push(
+        SetTailsCommand([(callout, old, [*old, tail])], "Add callout tail")
+    )
+
+
+def callout_remove_tail(parent: MainWindow, callout: CalloutItem, index: int | None) -> None:
+    """Context menu Remove tail: the tail under the pointer. Never greyed out: with no tail
+    there, the message says why (General UI PRD 1.3)."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    from snapmock.commands.move_tail_command import SetTailsCommand
+
+    if index is None or not 0 <= index < callout.tail_count:
+        QMessageBox.information(
+            parent,
+            "Remove tail",
+            "There is no tail under the pointer. Right-click on the tail to remove.",
+        )
+        return
+    old = callout.tails
+    parent.scene.command_stack.push(
+        SetTailsCommand([(callout, old, old[:index] + old[index + 1 :])], "Remove callout tail")
+    )
+
+
+def callout_detach_tail(parent: MainWindow, callout: CalloutItem, index: int | None) -> None:
+    """Context menu Detach tail (4.10): the tip keeps its current position."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    from snapmock.commands.move_tail_command import SetTailsCommand
+
+    if index is None or not 0 <= index < callout.tail_count:
+        QMessageBox.information(
+            parent,
+            "Detach tail",
+            "There is no tail under the pointer. Right-click on the tail to detach.",
+        )
+        return
+    if not callout.tail(index).anchored:
+        QMessageBox.information(parent, "Detach tail", "This tail is not attached to an object.")
+        return
+    old = callout.tails
+    new = callout.tails
+    new[index].tip = callout.resolved_tip(index)
+    new[index].anchor_id = None
+    new[index].anchor_point = None
+    parent.scene.command_stack.push(SetTailsCommand([(callout, old, new)], "Detach callout tail"))
+
+
+def _add_callout_tail_rows(
+    menu: QMenu, parent: MainWindow, callout: CalloutItem, scene_pos: QPointF | None
+) -> None:
+    index = callout_tail_under(callout, scene_pos)
+    add_action = menu.addAction("Add tail")
+    if add_action is not None:
+        add_action.triggered.connect(lambda: callout_add_tail(parent, callout))
+    remove_action = menu.addAction("Remove tail")
+    if remove_action is not None:
+        remove_action.triggered.connect(lambda: callout_remove_tail(parent, callout, index))
+    detach_action = menu.addAction("Detach tail")
+    if detach_action is not None:
+        detach_action.triggered.connect(lambda: callout_detach_tail(parent, callout, index))
 
 
 def build_raster_selection_context_menu(parent: MainWindow) -> QMenu:

@@ -11,6 +11,7 @@ from PyQt6.QtGui import QBrush, QColor, QCursor, QKeyEvent, QMouseEvent, QPen, Q
 from PyQt6.QtWidgets import QGraphicsRectItem
 
 from snapmock.commands.move_items import MoveItemsCommand
+from snapmock.commands.move_tail_command import SetTailsCommand
 from snapmock.config.constants import (
     DEFAULT_BLUR_BRUSH_SIZE,
     DRAG_THRESHOLD,
@@ -20,6 +21,7 @@ from snapmock.config.constants import (
 from snapmock.core.guides import next_grid_line
 from snapmock.items.base_item import SnapGraphicsItem
 from snapmock.items.blur_item import BlurItem
+from snapmock.items.callout_geometry import CalloutTail
 from snapmock.items.callout_item import CalloutItem
 from snapmock.items.emoji_item import EmojiItem
 from snapmock.items.group_item import GroupItem
@@ -28,7 +30,13 @@ from snapmock.items.stamp_item import StampItem
 from snapmock.items.text_item import TextItem
 from snapmock.tools.base_tool import BaseTool
 from snapmock.tools.blur_edit import BlurBrushSession, brush_editable
-from snapmock.tools.point_edit import PointEditSession, PointHandlesItem, session_for
+from snapmock.tools.point_edit import (
+    CalloutPointSession,
+    PointEditSession,
+    PointHandlesItem,
+    callout_tail_notifier,
+    session_for,
+)
 from snapmock.ui.crop_overlay import CropOverlay
 from snapmock.ui.dimension_overlay import dimension_overlay, existing_dimension_overlay
 from snapmock.ui.transform_handles import (
@@ -60,6 +68,19 @@ class _State(Enum):
     POINT_DRAG = auto()
     BRUSH_STROKE = auto()
     CANVAS_RESIZE = auto()
+
+
+def _scaled_tails(tails: list[CalloutTail], sx: float, sy: float) -> list[CalloutTail]:
+    """Copies of *tails* with tips and curve controls scaled about the item origin; an
+    anchored tip keeps its anchor and follows its target (Text & Callout PRD 4.10)."""
+    out: list[CalloutTail] = []
+    for tail in tails:
+        copy = tail.copy()
+        copy.tip = QPointF(tail.tip.x() * sx, tail.tip.y() * sy)
+        if tail.control_point is not None:
+            copy.control_point = QPointF(tail.control_point.x() * sx, tail.control_point.y() * sy)
+        out.append(copy)
+    return out
 
 
 def _axis_aligned(xform: QTransform) -> bool:
@@ -162,6 +183,7 @@ class SelectTool(BaseTool):
         # A lock or unlock is a command, and the handles' locked look follows it
         # (the item lock of 09-25-26), as does their rect after an undone move
         scene.command_stack.stack_changed.connect(self._on_stack_changed)
+        self._show_callout_handles()
         self._update_handles()
         if selection_manager is not None:
             selection_manager.selection_changed.connect(self._on_selection_changed)
@@ -246,7 +268,23 @@ class SelectTool(BaseTool):
             and self._selection_manager.items != [session.item]
         ):
             self.leave_point_edit()
+        self._show_callout_handles()
         self._update_handles()
+
+    def _show_callout_handles(self) -> None:
+        """One selected callout shows its body corners and its tails' handles at once
+        (Doug, 12-11-26; Text & Callout PRD 4.13): no double-click needed."""
+        if self._point_session is not None or self._brush_session is not None:
+            return
+        if self._selection_manager is None or self._scene is None:
+            return
+        items = self._selection_manager.items
+        if len(items) != 1 or not isinstance(items[0], CalloutItem):
+            return
+        callout = items[0]
+        if callout.scene() is not self._scene or self._scene.is_locked(callout):
+            return
+        self.enter_point_edit(callout)
 
     # --- point-editing mode (Basic Shape PRD 3.5, 4.5, 4.6, 7.5, 8.5, 9.7) ---
 
@@ -269,6 +307,8 @@ class SelectTool(BaseTool):
         self.leave_point_edit()
         if self._selection_manager is not None and self._selection_manager.items != [item]:
             self._selection_manager.select(item)
+        if isinstance(session, CalloutPointSession):
+            session.attach_tips = self._attach_tips()
         self._point_session = session
         self._point_handles = PointHandlesItem()
         self._scene.addItem(self._point_handles)
@@ -283,6 +323,12 @@ class SelectTool(BaseTool):
         (Blur PRD 2.8; Basic Shape PRD 3.5), and cancels a canvas drag (pass finding 13)."""
         if self._state == _State.CANVAS_RESIZE:
             self._end_canvas_preview()
+            return True
+        if isinstance(self._point_session, CalloutPointSession):
+            # A callout's handles show whenever it is selected, so Escape deselects it
+            self.leave_point_edit()
+            if self._selection_manager is not None:
+                self._selection_manager.deselect_all()
             return True
         return self.leave_brush_edit() or self.leave_point_edit()
 
@@ -350,6 +396,8 @@ class SelectTool(BaseTool):
             return False
         session.cancel_drag()
         self._point_session = None
+        if isinstance(session, CalloutPointSession):
+            callout_tail_notifier.tail_selected.emit(session.item, None)
         if self._state == _State.POINT_DRAG:
             self._state = _State.IDLE
         if self._scene is not None:
@@ -372,7 +420,32 @@ class SelectTool(BaseTool):
         if session.item.scene() is not self._scene:
             self.leave_point_edit()
             return
-        self._point_handles.set_handles(session.handles(), session.guide_lines())
+        self._point_handles.set_handles(
+            session.handles(), session.guide_lines(), session.highlight_rect()
+        )
+
+    def _show_selected_tail(self) -> None:
+        """Tell the Property Panel which callout tail point editing selected (4.13.1)."""
+        session = self._point_session
+        if not isinstance(session, CalloutPointSession):
+            return
+        index = session.selected_tail_index
+        if index is None:
+            return
+        window = self._window()
+        panel = getattr(window, "property_panel", None) or getattr(window, "_property_panel", None)
+        setter = getattr(panel, "set_callout_tail_index", None)
+        if callable(setter):
+            setter(index)
+
+    def _attach_tips(self) -> bool:
+        """The Callout tool's Attach tips to objects toggle (Text & Callout PRD 4.12)."""
+        manager = getattr(self._window(), "tool_manager", None)
+        tool = manager.tool("callout") if manager is not None else None
+        defaults = getattr(tool, "_creation_defaults", None)
+        if isinstance(defaults, dict):
+            return bool(defaults.get("attach_tips", True))
+        return True
 
     def _point_drag_move(self, scene_pos: QPointF, event: QMouseEvent) -> bool:
         session = self._point_session
@@ -383,6 +456,8 @@ class SelectTool(BaseTool):
             scene_pos = self._snap_pos(scene_pos)
         session.drag_to(session.dragging, scene_pos, modifiers)
         self._refresh_point_handles()
+        if isinstance(session, CalloutPointSession):
+            self._show_status_hint()
         return True
 
     def _point_drag_release(self) -> bool:
@@ -393,6 +468,8 @@ class SelectTool(BaseTool):
             if command is not None and self._scene is not None:
                 self._scene.command_stack.push(command)
             self._refresh_point_handles()
+            if isinstance(session, CalloutPointSession):
+                self._show_status_hint()
         return True
 
     def _on_canvas_size_changed(self, _size: object) -> None:
@@ -562,6 +639,18 @@ class SelectTool(BaseTool):
             if self._scene is not None and self._scene.is_locked(item):
                 self._set_locked_hint(LOCKED_ITEM_HINT)
                 view.set_hover_cursor(Qt.CursorShape.ForbiddenCursor)
+            elif (
+                isinstance(item, CalloutItem)
+                and self._selection_manager is not None
+                and item in self._selection_manager.items
+            ):
+                # What a double-click will do (4.13): type in the text, or edit the tails
+                self._set_locked_hint("")
+                view.set_hover_cursor(
+                    Qt.CursorShape.CrossCursor
+                    if callout_point_target(item, scene_pos)
+                    else Qt.CursorShape.IBeamCursor
+                )
             else:
                 self._set_locked_hint("")
                 view.set_hover_cursor(Qt.CursorShape.OpenHandCursor)
@@ -616,12 +705,28 @@ class SelectTool(BaseTool):
         if session is not None:
             key = session.handle_at(scene_pos)
             if key is not None:
+                if isinstance(session, CalloutPointSession):
+                    session.attach_tips = self._attach_tips()
                 session.begin_drag(key)
                 self._state = _State.POINT_DRAG
+                self._show_selected_tail()
                 return True
             if self._item_at(scene_pos) is session.item:
-                return True
-            self.leave_point_edit()
+                # A press on a selected callout moves it, handles and all (Doug,
+                # 12-11-26); other items keep point-editing mode and stay put
+                if not isinstance(session, CalloutPointSession):
+                    return True
+            else:
+                # A Ctrl+click adds a callout tail there (Text & Callout PRD 4.8.6)
+                if isinstance(session, CalloutPointSession):
+                    session.attach_tips = self._attach_tips()
+                elsewhere = session.press_elsewhere(scene_pos, event.modifiers())
+                if elsewhere is not None:
+                    self._scene.command_stack.push(elsewhere)
+                    self._refresh_point_handles()
+                    self._show_selected_tail()
+                    return True
+                self.leave_point_edit()
 
         # A press on one of the canvas's own handles resizes the canvas (finding 13)
         canvas_handles = self._canvas_handles
@@ -666,7 +771,7 @@ class SelectTool(BaseTool):
                     elif isinstance(it, CalloutItem):
                         self._text_originals[id(it)] = {
                             "rect": QRectF(it._rect),
-                            "tail": QPointF(it._tail_tip),
+                            "tails": it.tails,
                             "font_size": it.text_document.defaultFont().pointSize(),
                         }
                 self._shape_originals = {
@@ -797,6 +902,15 @@ class SelectTool(BaseTool):
         if self._brush_session is not None:
             return True  # the second press of the double-click already painted
         session = self._point_session
+        if (
+            isinstance(session, CalloutPointSession)
+            and item is session.item
+            and session.handle_at(scene_pos) is None
+            and not callout_point_target(session.item, scene_pos)
+        ):
+            # Inside the body: leave point editing and type in place (4.13)
+            self.leave_point_edit()
+            session = None
         if session is not None and (item is session.item or session.handle_at(scene_pos)):
             # A double-click on the item in point-editing mode inserts a point (9.7, 8.5)
             command = session.double_click(scene_pos)
@@ -821,10 +935,19 @@ class SelectTool(BaseTool):
             # item on activation (Text PRD 2.4). Through the window: the view's parent has
             # been the document tabs' stacked widget since the Library work, and looking
             # there found no tool manager, so nothing happened (end-to-end pass finding 6)
+            # A callout: the text area or the header strip types in place; a tail or the
+            # outline starts point editing (Text & Callout PRD 4.13)
+            if isinstance(item, CalloutItem) and callout_point_target(item, scene_pos):
+                self.enter_point_edit(item)
+                return True
             if isinstance(item, (TextItem, CalloutItem)):
                 manager = getattr(self._window(), "tool_manager", None)
                 if manager is not None:
                     manager.activate("text")
+                    text_tool = manager.tool("text")
+                    start_at = getattr(text_tool, "start_editing_at", None)
+                    if callable(start_at):
+                        start_at(item, scene_pos)
                 return True
             # Double-click on a marker item: its editor (Numbered Steps PRD 2.8; kickoff
             # silence 9), through the window so the placing tool shares the route
@@ -1328,8 +1451,8 @@ class SelectTool(BaseTool):
             if isinstance(item, TextItem):
                 item._width = orig["width"]  # noqa: SLF001
             elif isinstance(item, CalloutItem):
-                item._rect = QRectF(orig["rect"])  # noqa: SLF001
-                item._tail_tip = QPointF(orig["tail"])  # noqa: SLF001
+                item.box_rect = QRectF(orig["rect"])
+                item.tails = orig["tails"]
             xform = QTransform(orig_xform)
             xform.scale(sx, sy)
             item.setTransform(xform)
@@ -1345,16 +1468,13 @@ class SelectTool(BaseTool):
                     item._height = new_h  # noqa: SLF001
             elif isinstance(item, CalloutItem):
                 orig_rect: QRectF = orig["rect"]
-                orig_tail: QPointF = orig["tail"]
-                item._rect = QRectF(  # noqa: SLF001
+                item.box_rect = QRectF(
                     orig_rect.x() * sx,
                     orig_rect.y() * sy,
                     orig_rect.width() * sx,
                     orig_rect.height() * sy,
                 )
-                item._tail_tip = QPointF(  # noqa: SLF001
-                    orig_tail.x() * sx, orig_tail.y() * sy
-                )
+                item.tails = _scaled_tails(orig["tails"], sx, sy)
             item.setTransform(orig_xform)
 
     def _handle_transform_release(self) -> bool:
@@ -1466,23 +1586,21 @@ class SelectTool(BaseTool):
             if new_height != old_height:
                 sub.append(ModifyPropertyCommand(item, "text_height", old_height, new_height))
         elif isinstance(item, CalloutItem):
-            new_rect = QRectF(item._rect)  # noqa: SLF001
-            new_tail = QPointF(item._tail_tip)  # noqa: SLF001
+            new_rect = item.box_rect
+            new_tails = item.tails
             old_rect: QRectF = orig["rect"]
-            old_tail: QPointF = orig["tail"]
+            old_tails = orig["tails"]
             item.setPos(orig_pos)
             item.box_rect = QRectF(old_rect)
-            item.tail_tip = QPointF(old_tail)
+            item.tails = old_tails
             if new_pos != orig_pos:
                 sub.append(TransformItemCommand(item, orig_pos, new_pos, orig_xform, orig_xform))
             if new_rect != old_rect:
                 sub.append(
                     ModifyPropertyCommand(item, "box_rect", QRectF(old_rect), QRectF(new_rect))
                 )
-            if new_tail != old_tail:
-                sub.append(
-                    ModifyPropertyCommand(item, "tail_tip", QPointF(old_tail), QPointF(new_tail))
-                )
+            if new_tails != old_tails:
+                sub.append(SetTailsCommand([(item, old_tails, new_tails)], "Resize callout"))
         return sub
 
     def _commit_text_scale(
@@ -1539,16 +1657,16 @@ class SelectTool(BaseTool):
 
         elif isinstance(item, CalloutItem):
             old_rect: QRectF = orig["rect"]
-            old_tail: QPointF = orig["tail"]
+            old_tails = orig["tails"]
             new_rect = QRectF(
                 old_rect.x() * abs(sx),
                 old_rect.y() * abs(sy),
                 old_rect.width() * abs(sx),
                 old_rect.height() * abs(sy),
             )
-            new_tail = QPointF(old_tail.x() * abs(sx), old_tail.y() * abs(sy))
+            new_tails = _scaled_tails(old_tails, abs(sx), abs(sy))
             item.box_rect = QRectF(old_rect)
-            item.tail_tip = QPointF(old_tail)
+            item.tails = old_tails
             doc_font = item.text_document.defaultFont()
             doc_font.setPointSize(old_font_size)
             item.text_document.setDefaultFont(doc_font)
@@ -1558,10 +1676,8 @@ class SelectTool(BaseTool):
                 sub.append(
                     ModifyPropertyCommand(item, "box_rect", QRectF(old_rect), QRectF(new_rect))
                 )
-            if new_tail != old_tail:
-                sub.append(
-                    ModifyPropertyCommand(item, "tail_tip", QPointF(old_tail), QPointF(new_tail))
-                )
+            if new_tails != old_tails:
+                sub.append(SetTailsCommand([(item, old_tails, new_tails)], "Resize callout"))
             if new_font_size != old_font_size:
                 old_font = QFont(item.text_document.defaultFont())
                 new_font = QFont(item.text_document.defaultFont())
@@ -1628,7 +1744,15 @@ class SelectTool(BaseTool):
             # No items selected — let the event fall through for viewport pan
             return False
 
-        # Delete / Backspace
+        # Delete / Backspace: in point-editing mode the session may claim it (a callout
+        # removes the selected tail, Text & Callout PRD 4.8.6)
+        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self._point_session is not None:
+            command = self._point_session.delete_selected()
+            if command is not None:
+                self._scene.command_stack.push(command)
+                self._refresh_point_handles()
+                return True
+
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             items = [i for i in self._selection_manager.items if isinstance(i, SnapGraphicsItem)]
             if items:
@@ -1751,3 +1875,24 @@ class SelectTool(BaseTool):
 
         menu.exec(event.globalPos())
         return True
+
+
+def callout_point_target(item: CalloutItem, scene_pos: QPointF) -> bool:
+    """True when a double-click at *scene_pos* on *item* means point editing: on a tail or
+    on the outline; False inside the body, where it means typing (Text & Callout PRD 4.13)."""
+    from PyQt6.QtGui import QPainterPathStroker
+
+    from snapmock.tools.point_edit import mirror_point
+
+    local = mirror_point(item, item.mapFromScene(scene_pos))
+    if item.tail_at(local) is not None:
+        return True
+    stroker = QPainterPathStroker()
+    stroker.setWidth(max(8.0, item.border_width + 6.0))
+    if stroker.createStroke(item.body_path()).contains(local):
+        band = item.header_band_rect()
+        inside_text = item.text_area_rect().contains(local) or (
+            band is not None and band.contains(local) and item.body_path().contains(local)
+        )
+        return not inside_text
+    return False
